@@ -37,6 +37,86 @@ _OPEN_STATES = ("pending", "running")
 # Python out from under the agent's venv — so disk pressure IS an agent risk,
 # not just a housekeeping note.
 DISK_WARN_PCT = 90
+# v4.285 (2026-12-01, the MATP queue sat 20 hours on DeepSeek's "Insufficient Balance"): the model credit the
+# heartbeat reports - below CREDIT_LOW it is amber, at or under CREDIT_OUT (or the provider says not available)
+# it is red and the verdict is degraded. In the provider's own currency (DeepSeek bills in CNY).
+CREDIT_LOW = 20.0
+CREDIT_OUT = 0.5
+JOB_ERROR_FRESH = _dt.timedelta(hours=2)
+_CURRENCY_SIGNS = {"CNY": "\u00a5", "RMB": "\u00a5", "USD": "$", "EUR": "\u20ac", "GBP": "\u00a3", "MYR": "RM"}
+
+
+def credit_view(health: dict | None) -> dict | None:
+    """The model credit for the pill and the Agent page: ``{provider, level (ok | low | out | unknown),
+    text ("¥12.30"), balance, currency, sign, available, error, checked_at, reason}``; None when the
+    heartbeat carries no credit object (an older heartbeat.sh)."""
+    c = (health or {}).get("credit") if isinstance(health, dict) else None
+    if not isinstance(c, dict):
+        return None
+    prov = str(c.get("provider") or "model provider")
+    cur = str(c.get("currency") or "").upper()
+    sign = _CURRENCY_SIGNS.get(cur, (cur + " ") if cur else "")
+    bal = c.get("balance")
+    try:
+        bal = float(bal) if bal is not None else None
+    except (TypeError, ValueError):
+        bal = None
+    out = {"provider": prov, "currency": cur, "sign": sign, "balance": bal, "available": c.get("available"),
+           "error": c.get("error"), "checked_at": c.get("checked_at"), "reason": None}
+    if not c.get("ok") or bal is None:
+        out.update(level="unknown", text="credit ?",
+                   reason="%s credit unknown: %s" % (prov, c.get("error") or "not reported"))
+        return out
+    text = "%s%.2f" % (sign, bal)
+    if c.get("available") is False or bal <= CREDIT_OUT:
+        out.update(level="out", text=text, reason="%s credit EXHAUSTED (%s) - every model call fails until it is topped up" % (prov, text))
+    elif bal < CREDIT_LOW:
+        out.update(level="low", text=text, reason="%s credit low (%s) - top up before it runs out" % (prov, text))
+    else:
+        out.update(level="ok", text=text)
+    return out
+
+
+def job_error_view(health: dict | None, now: _dt.datetime | None = None) -> dict | None:
+    """The newest failed cron job the heartbeat reported, when it is fresh (``JOB_ERROR_FRESH``):
+    ``{at, job, error, text}``; None otherwise."""
+    e = (health or {}).get("last_job_error") if isinstance(health, dict) else None
+    if not isinstance(e, dict) or not e.get("error"):
+        return None
+    at = str(e.get("at") or "")
+    if now is not None and at:
+        try:
+            t = _dt.datetime.fromisoformat(at.replace(" ", "T"))
+            # the agent's log time is its local clock (UTC+8 on the LAN box): allow that offset
+            if now.replace(tzinfo=None) - t > JOB_ERROR_FRESH + _dt.timedelta(hours=8):
+                return None
+        except ValueError:
+            pass
+    err = str(e.get("error"))[:200]
+    short = err
+    if "Insufficient Balance" in err or "insufficient_balance" in err:
+        short = "HTTP 402 Insufficient Balance - the model provider's credit is exhausted"
+    return {"at": at, "job": str(e.get("job") or "")[:80], "error": err,
+            "text": "the agent's last poll failed at %s: %s" % (at[11:16] if len(at) >= 16 else at, short)}
+
+
+def agent_fault(db: Session) -> str | None:
+    """v4.285: one sentence for the MATP run cards when a queued run stalls: why the agent is not working
+    (the credit exhausted, the last poll's error, the agent unable to run), or None when nothing is known."""
+    r = db.query(AgentHeartbeat).filter(AgentHeartbeat.agent == "nous_hermes").first()
+    if r is None or not isinstance(r.health, dict):
+        return None
+    cv = credit_view(r.health)
+    if cv and cv["level"] == "out":
+        return cv["reason"]
+    je = job_error_view(r.health, _dt.datetime.now(_dt.timezone.utc))
+    if je:
+        return je["text"]
+    if cv and cv["level"] == "low":
+        return cv["reason"]
+    if r.health.get("agent_ok") is False:
+        return "`hermes` cannot run on the agent box: " + (r.health.get("agent_error") or "unknown error")
+    return None
 
 
 def health_view(health: dict | None, online: bool) -> dict:
@@ -74,6 +154,14 @@ def health_view(health: dict | None, online: bool) -> dict:
     pct = health.get("disk_pct")
     if isinstance(pct, int) and pct >= DISK_WARN_PCT:
         reasons.append(f"disk {pct}% full")
+    # v4.285: the model credit (out = degraded, low = degraded too: it will be out by the next session) and a
+    # fresh failed cron job - a healthy box whose polls all die is not a healthy agent
+    cv = credit_view(health)
+    if cv and cv["reason"] and cv["level"] in ("out", "low"):
+        reasons.append(cv["reason"])
+    je = job_error_view(health, _dt.datetime.now(_dt.timezone.utc))
+    if je:
+        reasons.append(je["text"])
     return {
         "state": "degraded" if reasons else "ok",
         "reasons": reasons,
@@ -131,6 +219,8 @@ def agent_status(
             "cron_lines": cron_lines,
             "health": h,
             "verdict": health_view(h, online),
+            "credit": credit_view(h),                       # v4.285
+            "job_error": job_error_view(h, now),
         })
     return templates.TemplateResponse(
         request, "agent.html", {"user": user, "agents": agents}
@@ -187,11 +277,14 @@ def agent_pill(
         pass
     # Poll faster while working so the blink starts/stops promptly; calm idle.
     poll_in = 5 if working else 15
+    # v4.285 (user: "can tradehunter has a indicator next to nous hermes to show the credit?"): the model
+    # credit beside the name, from the heartbeat; None (no badge) while the agent is on an older heartbeat.sh
+    credit = credit_view(r.health if (r is not None and isinstance(r.health, dict)) else None) if online else None
     return templates.TemplateResponse(
         request, "_agent_pill.html",
         {
             "has_beat": r is not None, "online": online, "status_text": status_text,
-            "working": working, "poll_in": poll_in, "verdict": verdict,
+            "working": working, "poll_in": poll_in, "verdict": verdict, "credit": credit,
         },
     )
 
@@ -255,7 +348,9 @@ def _active_context(db: Session) -> dict:
     running_live = any(it["r"].status == "running" and not it["stale"] for it in items)
     pending_live = any(it["r"].status == "pending" and not it["stale"] for it in items)
     poll_in = 4 if running_live else (8 if pending_live else 15)
-    return {"items": items, "poll_in": poll_in}
+    # v4.285: a stalled run says WHY when the heartbeat knows (the credit, the last poll's error)
+    fault = agent_fault(db) if any(it["stale"] for it in items) else None
+    return {"items": items, "poll_in": poll_in, "agent_fault": fault}
 
 
 @router.get("/active", response_class=HTMLResponse)

@@ -22,3 +22,13 @@
 <span class="{% if working or state == 'degraded' %}th-blink {% endif %}h-2 w-2 rounded-full shrink-0 {{ dot }}"
       title="Nous Hermes agent &middot; {{ status_text }}{% if working %} &middot; MATP run active{% endif %}"></span>
 <span class="hidden sm:inline text-white">Nous Hermes</span>
+{# v4.285 (user: "can tradehunter has a indicator next to nous hermes to show the credit?"): the model provider's
+   balance from the heartbeat (DeepSeek, in its own currency) - slate when fine, amber when low, red when out #}
+{% if credit %}
+<span class="hidden sm:inline rounded px-1 text-[11px] tabular-nums leading-tight
+             {% if credit.level == 'out' %}bg-rose-500/20 text-rose-300 th-blink
+             {% elif credit.level == 'low' %}bg-amber-500/20 text-amber-300
+             {% elif credit.level == 'ok' %}bg-slate-700/60 text-slate-300
+             {% else %}bg-slate-700/60 text-slate-500{% endif %}"
+      title="{{ credit.provider }} credit{% if credit.level == 'ok' %}: {{ credit.text }}{% elif credit.reason %}: {{ credit.reason }}{% endif %}{% if credit.checked_at %} (checked {{ credit.checked_at }}){% endif %}">{{ credit.text }}</span>
+{% endif %}

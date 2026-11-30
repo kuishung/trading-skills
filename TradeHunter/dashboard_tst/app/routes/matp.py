@@ -541,10 +541,21 @@ def _runs_context(db: Session, user: User, wl: str = "", sym: str = "", poll: in
     pending_live = any(it["r"].status == "pending" and not it["stale"] for it in items)
     poll_in = 10 if running_live else (20 if pending_live else 0)
     completed = bool(poll) and not items  # a watched run just finished
+    # v4.285: a stalled run says WHY when the agent's heartbeat knows (the model credit exhausted, the last
+    # poll's error) - "the agent may not be polling" hid 20 hours of DeepSeek "Insufficient Balance"
+    fault = None
+    if any(it["stale"] for it in items):
+        try:
+            from .agent import agent_fault  # noqa: PLC0415
+
+            fault = agent_fault(db)
+        except Exception:  # noqa: BLE001 - the panel never fails over the heartbeat
+            fault = None
     return {
         "user": user, "items": items, "poll_in": poll_in,
         "wl": wl or "", "sym": sym or "", "completed": completed,
         "reload_url": "/matp/watchlist?wl=" + (wl or "") + "&sym=" + (sym or ""),
+        "agent_fault": fault,
     }
 
 

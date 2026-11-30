@@ -227,6 +227,26 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-01 - v4.285: the model credit beside "Nous Hermes"; a stalled MATP run says why
+
+The user, after the MATP queue sat 20 hours while every poll of the Nous agent died on DeepSeek's HTTP 402
+"Insufficient Balance" and the nav pill stayed green (the box WAS healthy): *"can tradehunter has a indicator next to
+nous hermes to show the credit?"*. The heartbeat (`nous_hermes/heartbeat.sh` 1.9.0) now carries `health.credit`
+(DeepSeek's balance, read with the agent's own key on the agent box - the key never leaves it) and
+`health.last_job_error` (the newest failed cron job of the last 2 hours from the agent's error log).
+
+- `routes/api.py`: `AgentHealthIn` accepts `credit` and `last_job_error` (stored in `agent_heartbeats.health`).
+- `routes/agent.py`: `credit_view` (ok / low under `CREDIT_LOW` 20 / out at `CREDIT_OUT` 0.5 or "not available" /
+  unknown, the figure in the provider's currency sign), `job_error_view` (fresh within 2 hours, the 402 said in
+  plain words), `agent_fault` (one sentence for the run cards); `health_view` is DEGRADED on credit out / low or a
+  fresh failed job; the pill route passes `credit`; `/agent/active` and `/matp/runs` pass `agent_fault`.
+- `_agent_pill.html`: a badge after the name - "¥120.00" slate when fine, amber when low, red and blinking when out,
+  the reason in its tooltip; no badge while the agent is on an older heartbeat.sh. `agent.html`: the credit line
+  (with the check time) and the last failed job. `_runs_panel.html` / `_agent_runs.html`: a stalled run says
+  "deepseek credit EXHAUSTED (¥0.00) - every model call fails until it is topped up" / "the agent's last poll
+  failed at 06:51: HTTP 402 Insufficient Balance ..." instead of "the agent may not be polling".
+- `tests/test_agent_credit.py`. On the agent box: `bash nous_hermes/install.sh` redeploys the heartbeat.
+
 ### 2026-12-01 - v4.284: Options page - the left panel has a vertical drag handle; the watchlist never cuts the ticker
 
 The user: *"in the vol surface and the tab of inter and option finder the watchlist ticker name no sufficient space to

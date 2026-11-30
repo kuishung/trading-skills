@@ -277,6 +277,10 @@ class AgentHealthIn(BaseModel):
     disk_pct: int | None = None       # root filesystem % used (-1 = unknown)
     disk_free: str | None = None      # human-readable, e.g. "89G"
     disk_path: str | None = None
+    # v4.285 (2026-12-01): the model provider's credit {provider, ok, available, currency, balance, error,
+    # checked_at} and the newest failed cron job {at, job, error} - see nous_hermes/heartbeat.sh 3c / 3d
+    credit: dict | None = None
+    last_job_error: dict | None = None
 
 
 class HeartbeatIn(BaseModel):

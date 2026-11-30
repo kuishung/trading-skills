@@ -41,7 +41,7 @@
       {% if it.stale %}
       <div class="flex items-start justify-between gap-2 mt-1">
         <div class="text-[11px] text-rose-300">
-          &#9888; no progress {% if r.status == 'pending' %}after {{ it.waited }}m &mdash; the agent may not be polling (see the <a href="/agent" class="underline hover:text-rose-200">Agent</a> page){% else %}after {{ it.ran }}m &mdash; may be stuck{% endif %}.
+          &#9888; no progress {% if r.status == 'pending' %}after {{ it.waited }}m &mdash; {% if agent_fault %}{{ agent_fault }} (see the <a href="/agent" class="underline hover:text-rose-200">Agent</a> page){% else %}the agent may not be polling (see the <a href="/agent" class="underline hover:text-rose-200">Agent</a> page){% endif %}{% else %}after {{ it.ran }}m &mdash; {% if agent_fault %}{{ agent_fault }}{% else %}may be stuck{% endif %}{% endif %}.
         </div>
         {% if user.can_moderate %}
         <button type="button" hx-post="/matp/runs/{{ r.id }}/retry" hx-vals='{"wl": "{{ wl }}", "sym": "{{ sym }}"}'

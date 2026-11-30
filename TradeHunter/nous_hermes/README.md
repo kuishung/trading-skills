@@ -224,6 +224,23 @@ recreate the cron job unless the schedule or delivery target changes.
 
 ## Changelog
 
+### 2026-12-01 — `heartbeat.sh` → **1.9.0**: the model credit and the last failed cron job ride the beat
+The MATP queue sat for 20 hours while every ten-minute poll died on DeepSeek's HTTP 402
+"Insufficient Balance" - and TradeHunter's pill stayed green, because the beat measures the
+BOX (CLI, gateway, disk) and the box was fine. The beat now also carries, in `health`:
+- **`credit`** - `GET https://api.deepseek.com/user/balance` with `DEEPSEEK_API_KEY` read
+  from `~/.hermes/.env` like the other two secrets (used only in that request's header, never
+  written anywhere): `{provider, ok, available, currency, balance, topped_up, granted, error,
+  checked_at}`. Soft-fails to `ok:false` + a reason (no key, no network, a non-JSON answer).
+  `HERMES_CREDIT_URL` overrides the endpoint.
+- **`last_job_error`** - the newest `ERROR cron.scheduler: Job '...' failed: ...` line of
+  `~/.hermes/logs/errors.log` when it is from the last 2 hours: `{at, job, error}`.
+  `HERMES_ERR_LOG` overrides the path.
+TradeHunter v4.285 shows the credit beside "Nous Hermes" (amber under ¥20, red at ¥0 or
+"not available"), lists both on the Agent page, and a stalled MATP run now says the reason.
+**Redeploy with `bash nous_hermes/install.sh` on the agent** (it copies the script to
+`~/.hermes/heartbeat.sh`; the system cron entry is unchanged).
+
 ### 2026-10-19 — `markets/matp` skill → **v1.10.0**: a filter request's tickers come from TradeHunter; never browse Finviz
 Finviz redesigned its screener page in October 2026; a browse of it reads no tickers, so
 every "Run" of a saved screener from the Watchlist finished with nothing to compute and the

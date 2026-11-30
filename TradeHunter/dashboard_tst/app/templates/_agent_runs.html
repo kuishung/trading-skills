@@ -51,7 +51,7 @@
       {% if r.note %}<div class="text-[11px] text-slate-400 italic mt-0.5">&ldquo;{{ r.note }}&rdquo;</div>{% endif %}
       {% if it.stale %}
       <div class="text-[11px] text-rose-300 mt-0.5">
-        &#9888; no progress{% if r.status == 'running' %} for {{ it.ran }}m &mdash; the agent may be stuck reporting status{% else %} after {{ it.waited }}m &mdash; the agent may not be polling (check liveness above){% endif %}.
+        &#9888; no progress{% if r.status == 'running' %} for {{ it.ran }}m &mdash; {% if agent_fault %}{{ agent_fault }}{% else %}the agent may be stuck reporting status{% endif %}{% else %} after {{ it.waited }}m &mdash; {% if agent_fault %}{{ agent_fault }}{% else %}the agent may not be polling (check liveness above){% endif %}{% endif %}.
       </div>
       {% endif %}
     </div>

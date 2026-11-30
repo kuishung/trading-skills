@@ -64,7 +64,14 @@
           <b class="{{ 'text-rose-300' if h.disk_pct >= 90 else 'text-slate-300' }}">{{ h.disk_pct }}%</b>
           {% if h.disk_free %}<span class="text-slate-600">({{ h.disk_free }} free)</span>{% endif %}</span>{% endif %}
         {% if h.agent_version %}<span class="text-slate-600">{{ h.agent_version }}</span>{% endif %}
+        {# v4.285: the model credit and the last failed cron job the heartbeat reported #}
+        {% if a.credit %}<span class="text-slate-500">{{ a.credit.provider }} credit
+          <b class="{{ 'text-rose-300' if a.credit.level == 'out' else ('text-amber-300' if a.credit.level == 'low' else ('text-emerald-300' if a.credit.level == 'ok' else 'text-slate-400')) }}">{{ a.credit.text }}</b>
+          {% if a.credit.checked_at %}<span class="text-slate-600">(checked {{ a.credit.checked_at[11:16] }} UTC)</span>{% endif %}</span>{% endif %}
       </div>
+      {% if a.job_error %}
+      <div class="mt-1.5 text-[11px] text-rose-300">&#9888; last failed job at {{ a.job_error.at }}: <code class="text-rose-200">{{ a.job_error.error }}</code>{% if a.job_error.job %} <span class="text-slate-500">&mdash; {{ a.job_error.job }}</span>{% endif %}</div>
+      {% endif %}
       {% endif %}
     </div>
     {% endif %}
