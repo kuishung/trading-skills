@@ -1239,7 +1239,7 @@ def test_the_surface_cells_open_the_contract_history_in_a_new_window(client, fak
     rs_ = html[html.index("function renderSurface("):html.index("function tileLoad(")]
     assert "data-c=\"' + c + '\">' +" in rs_ and "title=\"' +" not in rs_.split("<td class=\"vol-cell")[1][:400]
     rcm_ = html[html.index("function renderCm("):html.index("function cmMoneyWork(")]
-    assert "esc(tip)" not in rcm_ and "data-c=\"' + c + '\" style=\"' + cmTint(j, v) + '\">'" in rcm_
+    assert "esc(tip)" not in rcm_ and "data-c=\"' + c + '\" style=\"' + cmTint(j, r, c, v) + '\">'" in rcm_
     pop_ = html[html.index("function popoverHtml("):html.index("function showPop(")]
     assert "'<div class=\"vol-cap\">Click: contract history in a new window.</div>'" in pop_
     # v4.199 (user: the chart's dates = the rank window's start and end, the earnings dates stated in the E line's
@@ -1789,6 +1789,48 @@ def test_the_interpolated_surface_api(client, fake, screener_url):
     assert j["ok"] is False and "no closing snapshot is saved for 2026-10-02" in j["error"]   # v4.225: blank
 
 
+def test_the_interpolated_surface_ranks_each_cell_in_its_own_stored_history(client, fake, screener_url, monkeypatch):
+    """v4.281 (user: "it take long time to load the history"): ``ranks`` / ``rank_meta`` on the interpolated surface -
+    with the stored history (vol_cm_store.ranks, given the grid's own figures and the member's rank window) each
+    cell's rank in its OWN past window, None where the store has too little; src "surface" and ranks None when the
+    ticker is not stored or the rows are strikes."""
+    from app import screener_db
+    from app.services import vol_cm_store
+
+    _seed_cm(screener_db)
+    j = client.get("/options/api/surface/cm", params={"symbol": "AAPL"}).json()
+    assert j["ok"] is True and j["ranks"] is None and j["rank_meta"] == {"src": "surface", "window_days": 365, "n": 0}
+    seen = {}
+
+    def fake_ranks(symbol, *, day, window_days, side="otm", root=None, values=None):
+        seen.update(symbol=symbol, day=day, window_days=window_days, side=side, values=values)
+        return {"cells": {(60, 1.0): {"rank": 0.25, "lo": 30.0, "hi": 40.0, "n": 12, "pct": 0.2, "iv": 32.5},
+                          (60, 0.95): {"rank": 1.0, "lo": 30.0, "hi": 31.0, "n": 15, "pct": 1.0, "iv": 31.0}},
+                "day": day, "window_days": window_days, "first": "2025-10-08", "last": "2026-10-06"}
+
+    monkeypatch.setattr(vol_cm_store, "ranks", fake_ranks)
+    j = client.get("/options/api/surface/cm", params={"symbol": "AAPL", "window": "90"}).json()
+    assert j["ok"] is True and seen["symbol"] == "AAPL" and seen["day"] == j["on"] and seen["window_days"] == 90 and seen["side"] == "otm"
+    assert (60, 1.0) in seen["values"] and seen["values"][(60, 1.0)] == pytest.approx(j["cells"][3][1])   # the grid's own figure
+    assert (30, 1.0) not in seen["values"]                                                             # an empty cell is not ranked
+    rows_ = [r["m"] for r in j["rows"]]
+    assert j["ranks"][rows_.index(1.0)][1] == 0.25 and j["ranks"][rows_.index(0.95)][1] == 1.0
+    assert j["ranks"][rows_.index(1.05)][1] is None and j["ranks"][rows_.index(1.0)][0] is None
+    assert j["rank_meta"]["src"] == "store" and j["rank_meta"]["window_days"] == 90 and j["rank_meta"]["n"] == 2
+    assert j["rank_meta"]["first"] == "2025-10-08" and j["rank_meta"]["stats"]["60|1.0"] == {"lo": 30.0, "hi": 40.0, "n": 12, "pct": 0.2}
+    k = client.get("/options/api/surface/cm", params={"symbol": "AAPL", "rows": "strike"}).json()
+    assert k["ok"] is True and k["ranks"] is None and k["rank_meta"]["src"] == "surface"
+    bad = client.get("/options/api/surface/cm", params={"symbol": "AAPL", "window": "zzz"}).json()
+    assert bad["ok"] is True and bad["rank_meta"]["window_days"] == 365                             # a bad window = the default
+
+    def boom(*a, **k):
+        raise OSError("disk")
+
+    monkeypatch.setattr(vol_cm_store, "ranks", boom)
+    j = client.get("/options/api/surface/cm", params={"symbol": "AAPL"}).json()
+    assert j["ok"] is True and j["ranks"] is None                                                   # a bad file never breaks the surface
+
+
 def test_the_page_has_the_two_tabs_and_the_horizons(client, fake):
     """v4.171 (user: "put the current Vol Surface into a tab called Volatility Surface ... duplicate it into a
     new tab called Interpolated Volatility Surface. Both surfaces will reuse the left hand panel"): two tabs
@@ -1878,9 +1920,22 @@ def test_the_page_has_the_two_tabs_and_the_horizons(client, fake):
     # from the cell's level within this surface, never from cellStyle / the other tab's rank
     rcm = html[html.index("function renderCm("):html.index("function cmMoneyWork(")]
     assert "rankColor" not in rcm and "rankBar" not in rcm and "cellStyle" not in rcm and "cmSpotRow(j" in rcm
-    assert "cmTint(j, v)" in rcm and "'</div>' + cmBar(j, v) + '</td>'" in rcm
-    bar = html[html.index("function cmBar("):html.index("function renderCm(")]
-    assert "var l = cmLevel(j, v); return l == null ? '' : rankBar(l);" in bar
+    assert "cmTint(j, r, c, v)" in rcm and "'</div>' + cmBar(j, r, c, v) + '</td>'" in rcm
+    bar = html[html.index("function cmBar("):html.index("function cmLegendWords(")]
+    assert "var l = cmLevelAt(j, r, c, v); return l == null ? '' : rankBar(l);" in bar
+    # v4.281: with the stored history (rank_meta.src = store) the tile's level is the cell's OWN rank (j.ranks); a
+    # cell without one stays grey; without the store the level within this surface stands in; the legend says which
+    lv = html[html.index("function cmLevelAt("):html.index("function cmTint(")]
+    assert "if (cmOwn(j)) { var rk = j.ranks && j.ranks[r] ? j.ranks[r][c] : null; return rk == null ? null : rk; }" in lv
+    assert "return cmLevel(j, v);" in lv
+    assert '<span id="cmLegWords" title="">IV vs this surface:</span>' in html
+    assert "el.textContent = 'IV vs own past ' + j.rank_meta.window_days + ' days:';" in html
+    assert "window: String(winChosen())" in html[html.index("function cmParams("):html.index("function syncTick(")]
+    # the pre-warm: the ATM cell at the first horizon asked for with wait 0 once per symbol and day, store-less tickers only
+    warm = html[html.index("function cmWarm("):html.index("function cmMoneyWork(")]
+    assert "if (!j || cmOwn(j) || !j.rows || !j.horizons || !j.horizons.length) return;" in warm
+    assert "Object.assign({wait: '0'}, q)" in warm and "CM.warm[key] = true;" in warm
+    assert "cmWarm(j);" in rcm and "cmLegendWords(j);" in rcm
     assert "the bar under each figure shows the same level" in html
     assert 'class="vol-x"' in rcm and ".vol-grid .vol-x { position: absolute;" in html
     assert "'<div class=\"vol-l2\">' + tileTop(x) + '</div><div class=\"vol-iv\">'" in rcm

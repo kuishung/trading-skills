@@ -99,6 +99,10 @@ from this dashboard.
     numpy scoring -> criteria -> ranked rows); `calc_worker.py` + `deploy/option_calc_worker.py`
     + `deploy/setup_option_calc_task.ps1` — the lane, task `TST-Option-Calc` (DEPLOY.md I);
     `calc_health.py` — the Settings -> Data Ingest card.
+  - `app/services/cm_history_worker.py` + `deploy/cm_history_worker.py` +
+    `deploy/setup_cm_history_task.ps1` — the Interpolated history lane, task `TST-CM-History`
+    (DEPLOY.md J), keeping `vol_cm_store`'s per-ticker files up to date (v4.281);
+    `cm_history_health.py` + `_cm_history_health.html` — its Settings -> Data Ingest card.
   - `app/routes/calc.py` + `calc.html` — the page (`/calc`, nav key `calc`) and `/calc/api/*`.
   - Tests: `test_option_calc.py`, `test_calc_store.py`, `test_calc_pair.py`, `test_calc_cli.py`,
     `test_calc_page.py`, `test_calc_health.py`.
@@ -222,6 +226,48 @@ surface takes shape.
 > `__version__` — that constant is the version shown on the login page / nav / `/status`
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
+
+### 2026-11-30 - v4.281: Interpolated surface - the STORED interpolated history (the TST-CM-History lane); tiles coloured against their own past; the pre-warm
+
+The user (hovering ADBE on Hermes, "History loading ... 8 s so far"): *"it take long time to load the history"*,
+then *"Yes, build both"* (the store and the pre-warm). Why it was slow: a cell's history was rebuilt on demand from
+the whole-market day files - the first look at a stock scanned every day file of the window (~250 files, ~1.3 GB on
+Hermes's virtual disk) for that one root, then solved and interpolated ~250 days per hovered cell. The listed tab
+only needs each contract's close per day and asks once for the whole grid, which is why it felt fast.
+
+- `services/vol_cm_store.py` (new): the phase-2 constant-maturity history. For every ticker in an option basket or a
+  watchlist (`universe`), every session's interpolated IV at EVERY cell of the Interpolated grid - the 10 horizons x
+  the 11 moneyness levels x the 4 sides (otm / call / put / mid) - in one Parquet file per ticker,
+  `<option history root>\cm\<SYM>.parquet` (stored history -> Parquet, per the carve-out). `compute_day` reads a
+  day file ONCE for all the tickers (a year's backfill = one scan of the window in all, not one per ticker) and calls
+  `vol_cm_point.point` on the day's whole grid - the same arithmetic as the live series (`vol_cm_series.point_row`,
+  shared), so a stored row IS the live row. The stock price is the screener's unadjusted close, else the closing
+  snapshot's. `pending` = the (session, tickers) pairs still to compute, newest first; a recent session stored with no
+  value at all (computed before the stock lane filed the close) is computed again (`RETRY_RECENT`). `read` (one cell's
+  rows), `ranks` (each cell's position of the surface's own figure within its stored window, the listed tab's rule),
+  `coverage`, `stored_symbols`. The write is temp + replace, retried for 12 s (Resilio holds a file it just saw change).
+- `services/vol_cm_series.py`: `series` reads the store FIRST (`src: "store"`) and rebuilds live only a cell or a ticker
+  the store lacks (`src: "live"`); `point_row` factored out of `day_point` for the store.
+- `routes/options_page.py`: `/options/api/surface/cm` takes `window=` (the member's rank window) and answers `ranks`
+  ([[0..1 | None]] per row per horizon) + `rank_meta` ({src: store | surface, window_days, n, first, last, stats}).
+- `templates/options.html`: with `rank_meta.src = store` each tile's colour and slim bar = where ITS figure sits in the
+  cell's own past window (grey under 10 sessions); without the store the level within this surface stands in (v4.172);
+  the legend says which ("IV vs own past 365 days:" / "IV vs this surface:") and so does the heading's tooltip; the
+  hover card marks a stored history ("· stored"). PRE-WARM: when a ticker without stored history is shown, the page
+  asks for the at-the-money cell's history at once with `wait=0`, so the server's root read starts before the first
+  hover (once per symbol and day).
+- The Hermes lane `TST-CM-History` (`deploy/cm_history_worker.py`, `deploy/setup_cm_history_task.ps1`,
+  `services/cm_history_worker.py`, state `state\cm_history.json`): every minute, the universe's pending pairs are
+  computed and written, newest session first; the day's rows for all tickers after each day file is converted; a
+  backfill of `BACKFILL_DAYS` (400) for a new ticker. Timing on the laptop: ~0.45 s per ticker-day (100 tickers x 275
+  sessions = ~3.5 h once; a few minutes a day after that). `services/cm_history_health.py` + Settings -> Data Ingest ->
+  Interpolated history (`_cm_history_health.html`, `GET /finviz/cm-history`), a tray line "Interpolated history:"
+  (tray-sync rule), DEPLOY.md section J.
+- Tests: `tests/test_vol_cm_store.py` (the grid, one read for every ticker, a stored row = the live row, write / read /
+  coverage / pending / thinning, ranks with the surface's figures, the universe, the snapshot-spot fallback, the
+  recent-empty retry, the series from the store), the surface route's ranks in `test_options_page.py`, the page's
+  needles, `test_cm_history_worker.py` / `test_cm_history_health.py`.
+- After the pull on Hermes: `deploy\setup_cm_history_task.ps1 -StartNow` (a new task) and restart `IntradayBot-Tray`.
 
 ### 2026-11-30 - v4.280: Interpolated surface - the hover card ranks a cell against its OWN history only
 

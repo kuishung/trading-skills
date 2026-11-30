@@ -40,7 +40,7 @@ import time
 
 import numpy as np
 
-from . import contract_view, opt_history, vol_cm, vol_cm_point, vol_history, vol_surface
+from . import contract_view, opt_history, vol_cm, vol_cm_point, vol_cm_store, vol_history, vol_surface
 from .black_scholes import black_scholes
 from .opt_constants import RISK_FREE
 from .vol_surface import SurfaceError
@@ -234,8 +234,17 @@ def day_point(d: _dt.date, spot: float | None, rows_day: dict, h: int, *, m=None
     pt, why = _solve(d, dn, spot, rows_day, near, h, m, k, side, r)
     if (pt is None or pt.get("iv") is None) and int(near.sum()) < int(sel.sum()):
         pt, why = _solve(d, dn, spot, rows_day, sel, h, m, k, side, r)
+    return point_row(d, spot, K, h, pt, why, r)
+
+
+def point_row(d: _dt.date, spot, K, h: int, pt: dict | None, why: str | None, r: float = RISK_FREE) -> dict:
+    """v4.281: the series row from one ``vol_cm_point.point`` answer (``pt``; None with ``why`` when
+    there was none) - ``day_point``'s tail, shared with the stored history (``vol_cm_store``), so a
+    stored row and a live row are the same thing."""
+    row = {"on": d.isoformat(), "spot": spot, "K": K, "iv": None, "lo": None, "hi": None, "w": None,
+           "k_lo": None, "k_hi": None, "wk": None, "price": None, "n": 0, "why": None, "exact": False}
     if pt is None:
-        row["why"] = why
+        row["why"] = why or "no legs around the point"
         return row
     row["n"] = int(pt.get("n_contracts") or 0)
     if pt.get("iv") is None:
@@ -298,22 +307,40 @@ def series(sdb, symbol, h, *, m=None, k=None, side=None, window_days=None, root=
     last = _to_date(days_all[0])
     start = last - _dt.timedelta(days=wd)
     days = [d for d in days_all if _to_date(d) and _to_date(d) > start][:MAX_DAYS]
-    closes = vol_surface.raw_closes(sdb, sym, days)
-    t0 = time.monotonic()
-    with _RUN:                                               # v4.215: at most MAX_JOBS series at once
-        with _LOCK:                                          # done by another caller while this one waited?
-            hit = _CACHE.get(key)
-            if hit and time.monotonic() - hit[0] < TTL:
-                return hit[1]
-        arrays = _root_rows(oroot, sorted(days), READ_CAP, root)
-        rows = []
-        for ds in days:
-            d = _to_date(ds)
-            b, e = arrays["slices"].get(_dnum(d), (0, 0))
-            rows_day = {kk: arrays[kk][b:e] for kk in ("expiry", "strike", "call", "close")}
-            rows.append(day_point(d, closes.get(ds), rows_day, h, m=m, k=k, side=side))
-    log.info("interpolated history: %s %dd %s over %d sessions in %.1f s", sym, h,
-             ("m %.3f" % m) if m is not None else ("k %.2f" % k), len(days), time.monotonic() - t0)
+    # v4.281 (user: "it take long time to load the history"): the STORED history first - the TST-CM-History lane
+    # keeps every grid cell of the baskets' and watchlists' tickers per session (vol_cm_store), so this is a file
+    # read, not a scan of the day files; a cell or a ticker the store lacks is rebuilt live below, as before
+    stored = None
+    if m is not None and vol_cm_store.is_cell(h, m, side):
+        try:
+            stored = vol_cm_store.read(sym, h=h, m=m, side=side, start=start.isoformat(), end=days[0], root=root)
+        except vol_cm_store.StoreError as exc:
+            log.warning("interpolated history: the stored history of %s could not be read (%s) - rebuilding live", sym, exc)
+            stored = None
+    if stored:
+        rows = stored
+        src = "store"
+        t0 = time.monotonic()
+        days = [r["on"] for r in rows]          # the sessions the store holds (newest first)
+    else:
+        closes = vol_surface.raw_closes(sdb, sym, days)
+        src = "live"
+        t0 = time.monotonic()
+    if not stored:
+        with _RUN:                                           # v4.215: at most MAX_JOBS series at once
+            with _LOCK:                                      # done by another caller while this one waited?
+                hit = _CACHE.get(key)
+                if hit and time.monotonic() - hit[0] < TTL:
+                    return hit[1]
+            arrays = _root_rows(oroot, sorted(days), READ_CAP, root)
+            rows = []
+            for ds in days:
+                d = _to_date(ds)
+                b, e = arrays["slices"].get(_dnum(d), (0, 0))
+                rows_day = {kk: arrays[kk][b:e] for kk in ("expiry", "strike", "call", "close")}
+                rows.append(day_point(d, closes.get(ds), rows_day, h, m=m, k=k, side=side))
+    log.info("interpolated history: %s %dd %s over %d sessions in %.1f s (%s)", sym, h,
+             ("m %.3f" % m) if m is not None else ("k %.2f" % k), len(days), time.monotonic() - t0, src)
     vals = [r["iv"] for r in rows if r["iv"] is not None]
     stats = None
     if vals:
@@ -333,6 +360,7 @@ def series(sdb, symbol, h, *, m=None, k=None, side=None, window_days=None, root=
            "earnings": earn.get("past") or [], "next_earnings": earn.get("next"), "earnings_coverage": earn.get("coverage"), "pct": round(m * 100.0, 1) if m is not None else None, "k": k,
            "fixed": "moneyness" if m is not None else "strike", "side": side, "window_days": wd,
            "window": [days[-1], days[0]] if days else None, "days": len(days), "rows": rows, "stats": stats,
+           "src": src,                 # v4.281: "store" (the TST-CM-History lane's file) or "live" (rebuilt now)
            "rate": RISK_FREE, "root": oroot, "epoch": _EPOCH.isoformat(),
            # the chart's points, oldest first: [days since 1970, IV %]
            "series": [[_dnum(_to_date(r["on"])), r["iv"]] for r in reversed(rows) if r["iv"] is not None],
@@ -408,4 +436,4 @@ def series_async(session_factory, symbol, h, *, m=None, k=None, side=None, windo
 
 
 __all__ = ["K_BAND", "NEAR_K", "NEAR_EXP", "TTL", "MAX_DAYS", "ROOT_CACHE_N", "MAX_JOBS", "READ_CAP", "dte_cap",
-           "day_point", "series", "series_async", "clear_cache"]
+           "day_point", "point_row", "series", "series_async", "clear_cache"]

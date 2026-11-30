@@ -1,0 +1,88 @@
+{# Settings -> Data Ingest -> Interpolated history (v4.281): the Hermes lane that keeps the Interpolated
+   surface's day-by-day history per ticker (task TST-CM-History, app/services/vol_cm_store.py). Fetched by
+   finviz.html when the tab opens and every 30 s while it stays open (GET /finviz/cm-history).
+   Context: ch (services/cm_history_health.view). #}
+{% set dot = {'emerald': 'bg-emerald-400', 'sky': 'bg-sky-400', 'amber': 'bg-amber-400', 'rose': 'bg-rose-500',
+              'slate': 'bg-slate-500'} %}
+{% set text = {'emerald': 'text-emerald-300', 'sky': 'text-sky-300', 'amber': 'text-amber-300', 'rose': 'text-rose-300',
+               'slate': 'text-slate-400'} %}
+
+<div class="flex flex-wrap items-center gap-2 mb-3 text-xs">
+  <span class="inline-block h-2.5 w-2.5 rounded-full {{ dot.get(ch.tone, 'bg-slate-500') }}"></span>
+  <span class="font-medium {{ text.get(ch.tone, 'text-slate-400') }}">{{ ch.word }}</span>
+  <span class="text-slate-300">{{ ch.detail }}</span>
+  {% if ch.known and not ch.stale and ch.age %}<span class="text-slate-500">&middot; reported {{ ch.age }}</span>{% endif %}
+  <span class="text-slate-600 ml-auto">{{ ch.now_et }} &middot; refreshes every 30 s</span>
+</div>
+
+<div class="rounded-lg border border-slate-800 bg-slate-900/40 p-3 text-xs space-y-1.5 mb-4 max-w-3xl">
+  <div class="flex items-center justify-between">
+    <span class="text-sm font-medium text-slate-200">Interpolated history lane</span>
+    <span class="{{ text.get(ch.tone, 'text-slate-400') }}">{{ ch.word }}</span>
+  </div>
+
+  <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 py-1">
+    <div><div class="text-slate-500">Tickers to keep</div>
+      <div class="text-base text-slate-200 tabular-nums">{{ ch.universe_n if ch.universe_n is not none else '-' }}</div></div>
+    <div><div class="text-slate-500">Tickers stored</div>
+      <div class="text-base text-slate-200 tabular-nums">{{ ch.stored_n if ch.stored_n is not none else '-' }}</div></div>
+    <div><div class="text-slate-500">Days still to compute</div>
+      <div class="text-base tabular-nums {% if ch.pending_days %}text-sky-300{% else %}text-slate-200{% endif %}">{{ ch.pending_days if ch.pending_days is not none else '-' }}</div></div>
+    <div><div class="text-slate-500">Newest session converted</div>
+      <div class="text-base text-slate-200 tabular-nums">{{ ch.last_day or '-' }}</div></div>
+  </div>
+
+  {% if ch.newest_stored %}<div class="text-slate-300">Newest day stored: {{ ch.newest_stored }}</div>{% endif %}
+  {% if ch.day %}<div class="text-sky-300">Computing {{ ch.day }}{% if ch.pending_days %} &middot; {{ ch.done_days }} of {{ ch.pending_days }} days done this pass{% endif %}</div>{% endif %}
+  {% if ch.pending_pairs %}<div class="text-slate-400">Ticker-days still to compute: <span class="tabular-nums">{{ '{:,}'.format(ch.pending_pairs) }}</span></div>{% endif %}
+  {% if ch.last_done_at %}<div class="text-slate-400">Last day written {{ ch.last_done_at }}{% if ch.last_run_s is not none and not ch.day %} &middot; last pass took {{ ch.last_run_s }} s{% endif %}</div>{% endif %}
+  {% if ch.lane_detail and ch.lane_detail != ch.detail %}<div class="text-slate-500">The lane says: {{ ch.lane_detail }}</div>{% endif %}
+  {% if ch.last_error %}<div class="text-rose-300 break-words">Last error: {{ ch.last_error }}</div>{% endif %}
+  {% if ch.db_error %}<div class="text-amber-300 break-words">{{ ch.db_error }}</div>{% endif %}
+  {% if ch.store_error %}<div class="text-amber-300 break-words">{{ ch.store_error }}</div>{% endif %}
+  {% if ch.folder %}<div class="text-slate-600 break-all">Folder: <code>{{ ch.folder }}</code></div>{% endif %}
+</div>
+
+{% if not ch.known or ch.stale or ch.state in ('error', 'stopped') %}
+<div class="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 mb-4 max-w-3xl leading-relaxed">
+  <b>How to start it.</b> On Hermes, in PowerShell from <code>C:\trading-skills\TradeHunter\dashboard_tst</code>:
+  <code class="block mt-1 text-amber-100">powershell -ExecutionPolicy Bypass -File deploy\setup_cm_history_task.ps1 -StartNow</code>
+  <span class="block mt-1">That installs (or re-installs) the <b>{{ ch.task }}</b> scheduled task and starts it. Its log is
+  <code>logs\cm_history_worker.log</code>.</span>
+</div>
+{% endif %}
+
+{% if ch.tickers %}
+<div class="max-w-3xl mb-4">
+  <div class="text-xs text-slate-400 mb-1">Per ticker{% if ch.tickers_more %} (the first {{ ch.tickers|length }}; {{ ch.tickers_more }} more not shown){% endif %}</div>
+  <table class="w-full text-xs tabular-nums">
+    <thead><tr class="text-slate-500 text-left border-b border-slate-800">
+      <th class="py-1 pr-3 font-normal">Ticker</th><th class="py-1 pr-3 font-normal text-right">Days</th>
+      <th class="py-1 pr-3 font-normal">First</th><th class="py-1 pr-3 font-normal">Last</th><th class="py-1 font-normal"></th></tr></thead>
+    <tbody>
+    {% for t in ch.tickers %}
+      <tr class="border-b border-slate-800/60">
+        <td class="py-1 pr-3 text-slate-200">{{ t.symbol }}</td>
+        {% if t.stored %}
+        <td class="py-1 pr-3 text-right text-slate-300">{{ t.days if t.days is not none else '-' }}</td>
+        <td class="py-1 pr-3 text-slate-400">{{ t.first or '-' }}</td>
+        <td class="py-1 pr-3 text-slate-400">{{ t.last or '-' }}</td>
+        <td class="py-1 {% if t.words %}text-amber-300{% else %}text-slate-500{% endif %}">{{ t.words or ('' if t.kept else 'no longer in a basket or watchlist') }}</td>
+        {% else %}
+        <td class="py-1 pr-3 text-right text-slate-500">-</td><td class="py-1 pr-3 text-slate-500">-</td><td class="py-1 pr-3 text-slate-500">-</td>
+        <td class="py-1 text-slate-500">{{ t.words }}</td>
+        {% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<p class="text-xs text-slate-400 max-w-3xl leading-relaxed">
+  <b class="text-slate-300">How it updates - nothing to do by hand.</b> For every ticker in an option basket or a
+  watchlist, this lane keeps the Interpolated surface's day-by-day history - every cell, every session of about the
+  last 400 days - in one file per ticker, so a hover reads it at once and the tiles colour against their own past.
+  Once a minute it looks for sessions a ticker's file lacks (a new ticker, or the session converted overnight) and
+  computes them, newest first. It reads only the day files already converted from Massive - it never calls Massive.
+</p>

@@ -33,6 +33,17 @@ web, Windows launchers, Desktop-shortcut installer).
 
 ## Changelog
 
+### 2026-11-30 — `tray_status.py`: an "Interpolated history" line for the dashboard_tst TST-CM-History lane (tray-sync rule)
+
+dashboard_tst v4.281 added the Hermes lane `TST-CM-History` (`dashboard_tst/deploy/cm_history_worker.py`), which keeps
+the Interpolated volatility surface's day-by-day history per ticker as Parquet so a hover reads it at once (the user:
+*"it take long time to load the history"*). Per the tray-sync rule the tray now reads its state file
+(`dashboard_tst/state/cm_history.json`, written every look and every 30 s while a day computes): `get_cm_history_status`
+gives the line "Interpolated history: idle · 48 tickers stored · newest 2026-11-27 · hb 20s ago" / "working on
+2026-11-20 (12 of 180 days) · …" / "NOT RUNNING - …" / "NO HEARTBEAT for 7m …" (tips `CM idle`, `CM 12/180`, `CM ERR`,
+`CM stale 7m`), wired into the tooltip after the Option calculator line, the Show Status window and the level;
+`cm_history_toast` announces a state change like the calc lane's. Restart `IntradayBot-Tray` on Hermes after the pull.
+
 ### 2026-11-26 — `tray_status.py`: a "Discussions" line for the web app's discussions sync (tray-sync rule)
 
 `get_discussions_status()` reads `dashboard_tst/state/discussions_sync.json` (written by

@@ -622,7 +622,7 @@
     {# v4.171: the Interpolated tab's legend line (no colour there) #}
     <div id="cmLegend" class="hidden text-[11px] text-slate-500 leading-snug"
          title="Each cell is the implied volatility, in percent, of a fixed time horizon at a fixed moneyness (strike / price) - first worked out per listed strike from the two listed expiries around the horizon (every listed expiry at least 7 days out, linear in total variance), then between the two listed strikes around strike = price x moneyness (linear in strike). Nothing is extrapolated: a horizon before the first expiry or after the last one is empty, and so is a level outside the listed strikes. Hover a cell for the working.">
-      <div class="flex flex-wrap items-center gap-2"><span>IV vs this surface:</span><span>low</span><span class="vol-bar"></span><span>high</span><span>&middot; the bar under each figure shows the same level</span></div>
+      <div class="flex flex-wrap items-center gap-2"><span id="cmLegWords" title="">IV vs this surface:</span><span>low</span><span class="vol-bar"></span><span>high</span><span>&middot; the bar under each figure shows the same level</span></div>
       <span class="vol-sub" style="font-size:10px">=</span> a listed expiry and a listed strike fall on that cell &middot; hover a cell for the working &middot; click: contract history of the nearer listed expiry and strike
       &middot; <span class="vol-leg-matp">MATP</span> / <span class="vol-leg-mbp">MBP</span> lines from the Watchlist
     </div>
@@ -2792,7 +2792,7 @@
   function cmParams(sym) {              // no "dte" and no "exp": every listed expiry is a leg (v4.175: a monthly-only
     // list left the 30-day horizon without a near leg; the Expiries setting applies to the other tab)
     return new URLSearchParams({symbol: sym, day: $('volDay').value || 'latest', side: $('volSide').value,
-                                band: $('volBand').value,
+                                band: $('volBand').value, window: String(winChosen()),   // v4.281: the own-history rank window
                                 common: $('volCommon').checked ? '1' : '0', horizons: hzChosen().join(',')});
   }
   function syncTick() {                 // the countdown follows the tab on screen
@@ -2834,10 +2834,31 @@
     if (!s || v == null || !(s[1] > s[0])) return null;
     return Math.max(0, Math.min(1, (v - s[0]) / (s[1] - s[0])));
   }
-  function cmTint(j, v) { var l = cmLevel(j, v); return l == null ? '' : rankColor(l); }
+  // v4.281 (user: "in the Interpolated surface need to compare with own historical volatility instead of other
+  // expiry or other strike on the same surface" / "it take long time to load the history"): when the STORED
+  // interpolated history (the TST-CM-History lane, vol_cm_store) holds this ticker, each tile is tinted by where
+  // ITS figure sits in the cell's OWN past window (j.ranks, the listed tab's rule; a cell with too little history
+  // stays grey); the level within this surface (v4.172) remains the stand-in for a ticker not stored yet
+  function cmOwn(j) { return !!(j && j.rank_meta && j.rank_meta.src === 'store'); }
+  function cmLevelAt(j, r, c, v) {
+    if (cmOwn(j)) { var rk = j.ranks && j.ranks[r] ? j.ranks[r][c] : null; return rk == null ? null : rk; }
+    return cmLevel(j, v);
+  }
+  function cmTint(j, r, c, v) { var l = cmLevelAt(j, r, c, v); return l == null ? '' : rankColor(l); }
   // v4.176 (user: "i need the bottom progress bar indicator also"): the same slim bar as the other tab,
-  // filled to the cell's level within this surface (the tint's own number, so bar and colour always agree)
-  function cmBar(j, v) { var l = cmLevel(j, v); return l == null ? '' : rankBar(l); }
+  // filled to the cell's level (the tint's own number, so bar and colour always agree)
+  function cmBar(j, r, c, v) { var l = cmLevelAt(j, r, c, v); return l == null ? '' : rankBar(l); }
+  function cmLegendWords(j) {           // v4.281: the legend says which comparison colours the tiles
+    var el = $('cmLegWords');
+    if (!el) return;
+    if (cmOwn(j)) {
+      el.textContent = 'IV vs own past ' + j.rank_meta.window_days + ' days:';
+      el.title = 'Each tile is coloured by where its IV sits in that cell\'s OWN interpolated history over the rank window (stored by the TST-CM-History lane; ' + j.rank_meta.n + ' cells ranked, sessions ' + (j.rank_meta.first || '?') + ' to ' + (j.rank_meta.last || '?') + '). Green = at its lowest, red = at its highest; grey = under 10 sessions of history.';
+    } else {
+      el.textContent = 'IV vs this surface:';
+      el.title = 'This ticker has no stored interpolated history yet (it is not in an option basket or a watchlist, or the TST-CM-History lane has not reached it), so each tile is coloured by where its IV sits among the other cells of this surface.';
+    }
+  }
   function renderCm(j0) {
     var j = cmGrid(j0), hz = j.horizons || [], mon = !!j.rows;
     if (mon && !j.n_cells) {            // no moneyness level falls between two listed strikes with a value
@@ -2881,11 +2902,11 @@
         var x = extraAt(j, r, c), ex = cmExact(j, r, c);
         // v4.198: no title attribute on a cell (the browser's tooltip covered the hover card); the hover card
         // names the contract a click opens
-        h += '<td class="vol-cell" data-r="' + r + '" data-c="' + c + '" style="' + cmTint(j, v) + '">' +
+        h += '<td class="vol-cell" data-r="' + r + '" data-c="' + c + '" style="' + cmTint(j, r, c, v) + '">' +
              (ex ? '<span class="vol-x" title="' + (mon ? 'a listed expiry falls on this horizon and a listed strike on this level - this is that contract\'s own IV'
                                                         : 'a listed expiry falls on this horizon - this is that contract\'s own IV') + '">=</span>' : '') +
              '<div class="vol-l2">' + tileTop(x) + '</div><div class="vol-iv">' + num(v, 1) + '</div>' +
-             '<div class="vol-l3">' + cmBottom(x) + '</div>' + cmBar(j, v) + '</td>';
+             '<div class="vol-l3">' + cmBottom(x) + '</div>' + cmBar(j, r, c, v) + '</td>';
       });
       h += '</tr>';
     });
@@ -2900,10 +2921,28 @@
       (mon ? ' · rows at fixed moneyness (strike / price), interpolated by strike' : '') +
       ' · price ' + spot +
       (j.has_greeks === false ? ' · no greeks or prices on a past day (the latest pass only)' : '') +
+      (cmOwn(j) ? ' · tiles coloured against each cell\'s own past ' + j.rank_meta.window_days + ' days (stored history, ' + intText(j.rank_meta.n) + ' cells)'
+                : ' · tiles coloured within this surface (no stored history for ' + esc(j.symbol) + ' yet)') +
       plain(mon ? tidyNote(vw, 'horizon', 'horizons', 'row', 'rows') : tidyNote(vw, 'horizon', 'horizons'));
     infoHead($('cmInfo'), j, detail);
+    cmLegendWords(j);
     show($('cmInfoRow'), true); show($('cmWrap'), true); legends();
     tileNote(activeLast());
+    cmWarm(j);
+  }
+  // v4.281: PRE-WARM - a ticker without stored history pays a scan of the day files on the first hover; start that
+  // read now (the at-the-money cell at the first horizon, wait 0: the server's job runs on and its root read is
+  // kept in memory), once per symbol and day, so the first hover finds it done or well under way
+  CM.warm = {};
+  function cmWarm(j) {
+    if (!j || cmOwn(j) || !j.rows || !j.horizons || !j.horizons.length) return;
+    var r = -1;
+    j.rows.forEach(function (row, i) { if (r < 0 && Math.abs(row.m - 1) < 1e-9) r = i; });
+    if (r < 0) r = 0;
+    var q = cmCellQuery(j, r, 0), key = cmSeriesKey(q);
+    if (CM.warm[key]) return;
+    CM.warm[key] = true;
+    getJSON('/options/api/cm/series?' + new URLSearchParams(Object.assign({wait: '0'}, q)).toString()).catch(function () {});
   }
   function cmMoneyWork(j, r, c, b, v, hz) {   // v4.175: the working of a cell - time, then strike. v4.210: two lines, for
     // either row mode (the card gained the chart; the full working with every leg's figure is the Interpolation page, one click away)
@@ -2981,7 +3020,7 @@
       var why = (s.rows || []).map(function (r) { return r.why; }).filter(Boolean);
       return '<div class="text-slate-500 mt-1">No history in the past ' + wd + ' days' + (why.length ? ': ' + esc(why[0]) : '') + '.</div>';
     }
-    var h = '<div class="vol-pop-row"><span>Past ' + wd + ' days, ' + intText(st.n) + ' sessions' + (st.first ? ' since ' + esc(st.first) : '') + '</span>' +
+    var h = '<div class="vol-pop-row"><span>Past ' + wd + ' days, ' + intText(st.n) + ' sessions' + (st.first ? ' since ' + esc(st.first) : '') + (s.src === 'store' ? ' <span class="text-slate-500" title="Read from the stored interpolated history (the TST-CM-History lane) - not rebuilt from the day files">· stored</span>' : '') + '</span>' +
             '<span class="whitespace-nowrap">' + num(st.lo, 1) + '% - ' + num(st.hi, 1) + '%</span></div>';
     // where the newest interpolated value sits in its own range - the same arithmetic as the listed tab
     var rk = st.rank, pct = st.pct;

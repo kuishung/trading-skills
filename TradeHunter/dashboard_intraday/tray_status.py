@@ -32,6 +32,11 @@ last computed time (ET) and pass, setups that could not be computed, heartbeat a
 plus the lane's own sentence - green working; amber error / stopped / NOT RUNNING (no
 heartbeat for 5 min); grey no file. A toast fires when it goes into error or stops
 reporting.
+And the Interpolated history lane (dashboard_tst, task TST-CM-History, v4.281 - keeps the
+Interpolated surface's day-by-day history per ticker) from dashboard_tst/state/cm_history.json:
+idle / working on a day (N of M days), tickers stored, newest converted session, heartbeat
+age, plus the lane's own sentence - green working; amber error / stopped / NOT RUNNING (no
+heartbeat for 5 min); grey no file. A toast fires when it goes into error or stops reporting.
 
 Right-click menu:
   - Show Status        : popup notification with current symbol + progress
@@ -1464,6 +1469,138 @@ def get_option_calc_status(path=None, now=None) -> dict:
     return out
 
 
+# The Interpolated history lane on Hermes (dashboard_tst/deploy/cm_history_worker.py, task
+# TST-CM-History; dashboard_tst/app/services/cm_history_worker.py, v4.281) writes this file at
+# every step and at least every minute: it keeps the Interpolated surface's day-by-day history per
+# ticker (tray-sync rule).
+CM_HISTORY_STATE_PATH = SKILL_DIR / "dashboard_tst" / "state" / "cm_history.json"
+CM_HISTORY_STALE_SEC = 300          # no heartbeat for 5 min -> amber
+CM_HISTORY_DETAIL_MAX = 220         # the lane's sentence (and an error) cut to this
+
+
+def get_cm_history_status(path=None, now=None) -> dict:
+    """The Hermes Interpolated history lane from its state file
+    (dashboard_tst/state/cm_history.json): what it is doing, how many tickers are stored, the
+    newest converted session, heartbeat age - one line + a tooltip fragment, and the lane's own
+    sentence (``detail``) for the second line of the Show Status window.
+
+    The line reads ``Interpolated history: idle · 48 tickers stored · newest 2026-11-27 · hb 20s
+    ago``; while it works: ``working on 2026-11-20 (12 of 180 days)``. ``state`` is one of:
+      starting / idle / working - the lane is working (green);
+      error    - the last look failed (the reason follows), or the file is unreadable;
+      stopped  - the lane was stopped (Ctrl+C, or a one-off --once run finished);
+      stale    - no heartbeat for 5 min (NOT RUNNING when its last state was error);
+      absent   - no state file (the lane does not run on this PC, e.g. the laptop).
+    Colour: green = working; amber = error / stopped / stale; grey = absent.
+    Returns {level: ok|warn|absent, color: green|amber|grey, state, line, tip, detail,
+             reason, age_sec, stored_n, universe_n, pending_days, last_day}.
+    File reads only."""
+    def _age_text(sec):
+        if sec is None:
+            return "?"
+        sec = max(0.0, sec)
+        if sec < 90:
+            return f"{sec:.0f}s"
+        if sec < 5400:
+            return f"{sec / 60:.0f}m"
+        return f"{sec / 3600:.1f}h"
+
+    def _n(v):
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            return None
+
+    def _text(v):
+        v = " ".join(str(v or "").split())
+        return v or None
+
+    p = Path(path) if path is not None else CM_HISTORY_STATE_PATH
+    cap = CM_HISTORY_DETAIL_MAX
+    out = {"level": "absent", "color": "grey", "state": "absent", "age_sec": None, "detail": None,
+           "reason": None, "stored_n": None, "universe_n": None, "pending_days": None, "last_day": None}
+    if not p.exists():
+        out.update(line="Interpolated history: not running on this PC (no state file)", tip="CM -")
+        return out
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(d, dict):
+            raise ValueError("not a JSON object")
+    except Exception as exc:
+        out.update(level="warn", color="amber", state="error", tip="CM ?",
+                   line=f"Interpolated history: state file unreadable ({exc})"[:160])
+        return out
+
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    try:
+        hb = datetime.fromisoformat(str(d.get("heartbeat") or "").replace("Z", "+00:00"))
+        if hb.tzinfo is None:
+            hb = hb.replace(tzinfo=timezone.utc)
+    except Exception:
+        hb = None
+    age = (now - hb).total_seconds() if hb is not None else None
+    raw = str(d.get("state") or "?").strip().lower()
+    state = raw if raw in ("starting", "idle", "working", "error", "stopped") else "idle"
+    stored, uni = _n(d.get("stored_n")), _n(d.get("universe_n"))
+    pend, done = _n(d.get("pending_days")), _n(d.get("done_days")) or 0
+    day, last_day = _text(d.get("day")), _text(d.get("last_day"))
+    detail, last_error = _text(d.get("detail")), _text(d.get("last_error"))
+    out.update(state=state, age_sec=age, stored_n=stored, universe_n=uni, pending_days=pend, last_day=last_day)
+
+    if state == "working" and day:
+        parts = [f"working on {day}" + (f" ({min(done + 1, pend)} of {pend} days)" if pend else "")]
+    else:
+        parts = [state.upper() if state in ("error", "stopped") else state]
+    if stored is not None:
+        parts.append(f"{stored} ticker{'' if stored == 1 else 's'} stored"
+                     + (f" of {uni}" if uni is not None and uni != stored else ""))
+    if last_day:
+        parts.append(f"newest {last_day}")
+    parts.append(f"hb {_age_text(age)} ago")
+    line = "Interpolated history: " + " · ".join(parts)
+
+    if age is None or age > CM_HISTORY_STALE_SEC:
+        if raw == "error":
+            why = (last_error or detail or "error")[:160]
+            out.update(reason=why,
+                       line=f"Interpolated history: NOT RUNNING - {why} ({_age_text(age)} ago) - "
+                            f"is TST-CM-History running?")
+        else:
+            out.update(line=f"Interpolated history: NO HEARTBEAT for {_age_text(age)} "
+                            f"(last: {raw}) - is TST-CM-History running?")
+        out.update(level="warn", color="amber", state="stale", tip=f"CM stale {_age_text(age)}")
+    elif state in ("error", "stopped"):
+        why = (last_error or detail or "") if state == "error" else (detail or "")
+        if why.strip().lower() == state:          # the lane's own "stopped" adds nothing
+            why = ""
+        out.update(level="warn", color="amber", reason=why or None,
+                   detail=(detail[:cap] if detail and detail != why and detail.lower() != state else None),
+                   tip="CM ERR" if state == "error" else "CM stopped",
+                   line=(line + (f" - {why}" if why else ""))[:cap])
+    else:
+        tip = f"CM {min(done + 1, pend)}/{pend}" if (state == "working" and pend) else f"CM {state}"
+        out.update(level="ok", color="green", tip=tip, line=line,
+                   reason=last_error[:cap] if last_error else None,
+                   detail=detail[:cap] if detail else None)
+    return out
+
+
+def cm_history_toast(prev, cur):
+    """The toast for a change in the Interpolated history lane between two tray polls
+    (``get_cm_history_status`` results), or None. Edge-triggered like ``option_calc_toast``:
+    going into error or stale fires once; the first poll and recovering are quiet."""
+    if not prev or not cur:
+        return None
+    bad = ("error", "stale")
+    if cur.get("state") in bad and prev.get("state") not in bad:
+        if cur.get("state") == "error" or cur.get("reason"):
+            return f"Interpolated history: ERROR - {cur.get('reason') or 'see the tray status'}"
+        return "Interpolated history: no heartbeat for 5 min"
+    return None
+
+
 # The Macro topics' series refresh (dashboard_tst/app/services/macro_refresh.py, v4.243): the
 # web app fetches the seven topics' FRED / Yahoo series once a day and mirrors its state here
 # (tray-sync rule). Not a lane: no heartbeat; the file says when it last ran and what failed.
@@ -1963,6 +2100,20 @@ def _build_progress_window(root):
         win, textvariable=calc_detail_var, font=('Segoe UI', 9),
         bg='#1a1a1a', fg='#9ca3af', wraplength=430, justify='center',
     )
+    # Interpolated history lane (dashboard_tst, task TST-CM-History, v4.281) - tray-sync rule.
+    # Green working / amber error, stopped or no heartbeat for 5 min / grey no file. The
+    # second line is the lane's own sentence; it is packed only while there is one.
+    cmh_var = tk.StringVar(value='Interpolated history: -')
+    cmh_lbl = tk.Label(
+        win, textvariable=cmh_var, font=('Segoe UI', 10),
+        bg='#1a1a1a', fg='#888888', wraplength=430, justify='center',
+    )
+    cmh_lbl.pack(pady=(0, 4))
+    cmh_detail_var = tk.StringVar(value='')
+    cmh_detail_lbl = tk.Label(
+        win, textvariable=cmh_detail_var, font=('Segoe UI', 9),
+        bg='#1a1a1a', fg='#9ca3af', wraplength=430, justify='center',
+    )
     # Macro topics' daily series refresh (dashboard_tst web app, v4.243) - tray-sync rule.
     macro_var = tk.StringVar(value='Macro series: -')
     macro_lbl = tk.Label(
@@ -2408,6 +2559,26 @@ def _build_progress_window(root):
             except Exception:
                 pass
 
+            # Interpolated history lane heartbeat (green / amber / grey) + its sentence
+            ch_detail = ''
+            try:
+                chs = get_cm_history_status()
+                cmh_var.set(chs.get('line') or "Interpolated history: ?")
+                cmh_lbl.configure(fg={'green': '#5fd97a', 'amber': '#facc15'}.get(
+                    chs.get('color'), '#888888'))
+                ch_detail = chs.get('detail') or ''
+            except Exception:
+                cmh_var.set("Interpolated history: ?")
+                cmh_lbl.configure(fg='#888888')
+            try:
+                cmh_detail_var.set(ch_detail)
+                if ch_detail and not cmh_detail_lbl.winfo_manager():
+                    cmh_detail_lbl.pack(after=cmh_lbl, pady=(0, 4))
+                elif not ch_detail and cmh_detail_lbl.winfo_manager():
+                    cmh_detail_lbl.pack_forget()
+            except Exception:
+                pass
+
             # Macro series daily refresh (green / amber / grey)
             try:
                 ms = get_macro_series_status()
@@ -2633,6 +2804,7 @@ def _update_loop(icon: "pystray.Icon"):
     last_poll = 0.0
     prev_scr = None        # the screener collector at the last poll (its toasts are edge-triggered)
     prev_calc = None       # the option calculator lane at the last poll (same)
+    prev_cmh = None        # the interpolated history lane at the last poll (same)
 
     while True:
         try:
@@ -2693,6 +2865,19 @@ def _update_loop(icon: "pystray.Icon"):
                 except Exception:
                     calc_str = "Calc ?"
                 try:
+                    cmh = get_cm_history_status()
+                    cmh_str = cmh.get("tip") or "CM ?"
+                    # A toast on going into error / no heartbeat (edge-triggered).
+                    try:
+                        toast = cm_history_toast(prev_cmh, cmh)
+                        if toast:
+                            icon.notify(_clamp_title(toast, 255), title="Interpolated history")
+                    except Exception:
+                        pass   # a toast must never stop the tray
+                    prev_cmh = cmh
+                except Exception:
+                    cmh_str = "CM ?"
+                try:
                     macro_str = get_macro_series_status().get("tip") or "Macro ?"
                 except Exception:
                     macro_str = "Macro ?"
@@ -2705,7 +2890,7 @@ def _update_loop(icon: "pystray.Icon"):
                 # options screener, option calculator, through) FIRST so they
                 # survive, and let the verbose status tooltip trail + be trimmed.
                 icon.title = _clamp_title(
-                    f"Ingest: {new_state} | {dc_str} | {gw_str} | {opt_str} | {scr_str} | {calc_str} | {macro_str} | {disc_str} | {through_str} — {status['tooltip']}"
+                    f"Ingest: {new_state} | {dc_str} | {gw_str} | {opt_str} | {scr_str} | {calc_str} | {cmh_str} | {macro_str} | {disc_str} | {through_str} — {status['tooltip']}"
                 )
                 if new_state != current_state:
                     current_state = new_state

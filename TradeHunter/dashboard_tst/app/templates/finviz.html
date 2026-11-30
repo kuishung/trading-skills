@@ -2,7 +2,7 @@
 {% block title %}Data Ingest &middot; TradeHunter{% endblock %}
 {% block content %}
 <h1 class="text-2xl font-semibold mb-1">Data Ingest</h1>
-<p class="text-slate-400 text-sm mb-4">Finviz screener filters that feed MATP, the price-data-history &amp; ticker-profile health, the EDGAR filings corpus, Massive's options history, and the option calculator lane.</p>
+<p class="text-slate-400 text-sm mb-4">Finviz screener filters that feed MATP, the price-data-history &amp; ticker-profile health, the EDGAR filings corpus, Massive's options history, the option calculator lane and the interpolated history.</p>
 
 {# ---------------- tabs ---------------- #}
 <div class="flex gap-1 border-b border-slate-800 mb-5" role="tablist">
@@ -12,6 +12,7 @@
   <button type="button" data-tab="edgar" class="di-tab px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">EDGAR Filings</button>
   <button type="button" data-tab="opthist" class="di-tab px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Option History</button>
   <button type="button" data-tab="optcalc" class="di-tab px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Option Calculator</button>
+  <button type="button" data-tab="cmhist" class="di-tab px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Interpolated history</button>
   <button type="button" data-tab="logos" class="di-tab px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Ticker Logos</button>
   <button type="button" data-tab="macro" class="di-tab px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Macro Series</button>
   <button type="button" data-tab="disc" class="di-tab px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Discussions</button>
@@ -429,6 +430,15 @@
 <p class="text-slate-400 text-sm mb-3">The always-on lane on Hermes that keeps every member's saved calculator setup up to date with the newest Massive market pass. (The calculator page itself was removed in v4.218; the setups and this lane are kept for its replacement.)</p>
 <div id="ocBox"><p class="text-xs text-slate-500 py-4"><span class="inline-block animate-pulse">Reading the option calculator&hellip;</span></p></div>
 </div>
+{# ======================== Interpolated history (v4.281) ========================
+   The Hermes lane TST-CM-History that keeps the Interpolated surface's day-by-day history per ticker
+   (services/vol_cm_store.py). Fetched when the tab opens, then every 30 s while it stays open (GET /finviz/cm-history). #}
+<div data-panel="cmhist" class="hidden">
+<h2 class="text-lg font-medium mb-1">Interpolated history
+  <span class="text-xs font-normal text-slate-500">&mdash; each ticker's Interpolated surface, kept day by day</span></h2>
+<p class="text-slate-400 text-sm mb-3">The always-on lane on Hermes that stores the Interpolated surface's day-by-day history for every basket and watchlist ticker, so a hover reads it at once and the tiles colour against their own past.</p>
+<div id="chBox"><p class="text-xs text-slate-500 py-4"><span class="inline-block animate-pulse">Reading the interpolated history&hellip;</span></p></div>
+</div>
 
 <script>
   (function () {
@@ -457,6 +467,7 @@
       activate._current = name;
       if (name === 'opthist') loadOptHist();
       if (name === 'optcalc') loadOptCalc();
+      if (name === 'cmhist') loadCmHist();
       if (name === 'logos') loadLogos();
       if (name === 'macro') loadMacro();
       if (name === 'disc') loadDisc();
@@ -537,6 +548,32 @@
     };
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden && activate._current === 'optcalc' && !ocTimer) loadOptCalc();
+    });
+    // v4.281: Interpolated history - the same shape - fetched on open, then every 30 s while it is shown
+    var chTimer = null;
+    window.loadCmHist = function loadCmHist() {
+      var box = document.getElementById('chBox');
+      if (!box) return;
+      if (chTimer) { clearTimeout(chTimer); chTimer = null; }
+      fetch('/finviz/cm-history', { headers: { 'HX-Request': 'true' } })
+        .then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + r.statusText);
+          return r.text();
+        })
+        .then(function (html) { box.innerHTML = html; })
+        .catch(function (err) {
+          box.innerHTML = '<div class="rounded-lg border border-rose-500/40 bg-rose-500/5 px-4 py-3 text-xs text-rose-200">' +
+            '<b>Could not read the interpolated history status.</b> ' + String(err.message || err) + '</div>';
+        })
+        .finally(function () {
+          chTimer = setTimeout(function () {
+            if (activate._current === 'cmhist' && !document.hidden) loadCmHist();
+            else chTimer = null;
+          }, 30000);
+        });
+    };
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && activate._current === 'cmhist' && !chTimer) loadCmHist();
     });
 
     // v4.222: Ticker Logos - fetched on open, then every 15 s while it is shown; "Download missing now"

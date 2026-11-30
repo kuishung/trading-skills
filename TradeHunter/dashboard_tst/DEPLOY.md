@@ -601,6 +601,86 @@ Start-ScheduledTask -TaskName TST-Option-Calc
 
 ---
 
+## J. Interpolated history (TST-CM-History) (on Hermes, v4.281)
+
+The Interpolated surface (`/options`, second tab) shows each cell's day-by-day history on hover.
+Built on demand, that history scans every day file of the window (~250 files) the first time a stock
+is looked at - slow. A fourth always-on process on Hermes, **`TST-CM-History`**
+(`deploy\cm_history_worker.py --forever`, the venv python), computes it AHEAD: for every ticker in
+an option basket or a watchlist it keeps every cell of the Interpolated grid, for every converted
+session of about the last 400 days, in one Parquet file per ticker under
+`<option history root>\cm\<SYM>.parquet` (`app\services\vol_cm_store.py`). A hover then reads the
+stored rows at once, and the tiles colour against their own past. Once a minute it looks for
+sessions a ticker's file lacks - a ticker newly added (backfilled, newest day first) or the session
+the screener collector converted overnight (section H) - and computes each such day ONCE for all
+the tickers that need it. It makes **no Massive request**, needs no API key, no IBKR, no clientId:
+it reads only the converted day files and the stock closes in `screener.db`. It writes
+`state\cm_history.json` (the tray's **Interpolated history** line and Settings -> Data Ingest ->
+Interpolated history read it) and `logs\cm_history_worker.log` (5 MB x 5). The first backfill of
+many tickers takes a while (seconds per ticker-day); the card shows how many days are left.
+
+### First install (Hermes, PowerShell, elevated)
+
+```powershell
+cd C:\trading-skills\TradeHunter\dashboard_tst
+powershell -ExecutionPolicy Bypass -File deploy\setup_cm_history_task.ps1 -StartNow
+Start-Sleep 30
+Get-Content state\cm_history.json
+```
+
+The setup script registers two triggers: at boot (+1 min) and every 15 min (revive a dead copy; a
+no-op while it runs). Restart on failure 3 times, 5 min apart; no time limit.
+
+### After a pull
+
+The web-app restart does **not** restart this lane. Re-run the setup script with `-StartNow` after
+any pull that changes `app\services\cm_history_worker.py`, `app\services\vol_cm_store.py`,
+`app\services\vol_cm*.py`, `app\services\vol_surface.py` or `deploy\cm_history_worker.py`:
+
+```powershell
+cd C:\trading-skills\TradeHunter\dashboard_tst
+powershell -ExecutionPolicy Bypass -File deploy\setup_cm_history_task.ps1 -StartNow
+```
+
+`-StartNow` ends the task, stops any leftover `cm_history_worker.py` python process and starts the
+new code. A pull that changes `dashboard_intraday\tray_status.py` needs the tray restarted too
+(section I, "After a pull").
+
+**By hand.** The lane holds a single-instance lock (`state\cm_history_worker.lock`): a by-hand run
+exits 2 while the task's copy holds it, and the 15-min trigger would restart the task. Disable and
+stop the task, run once (here for two tickers only), then re-enable (Hermes, elevated PowerShell):
+
+```powershell
+cd C:\trading-skills\TradeHunter\dashboard_tst
+Disable-ScheduledTask -TaskName TST-CM-History
+schtasks /End /TN TST-CM-History
+.\.venv\Scripts\python.exe deploy\cm_history_worker.py --once --symbols AAPL,NVDA -v
+Enable-ScheduledTask -TaskName TST-CM-History
+Start-ScheduledTask -TaskName TST-CM-History
+```
+
+Without `--symbols`, `--once` computes everything pending for the baskets and watchlists, then exits.
+
+### Watching it
+
+- **The Hermes tray**: `Interpolated history: idle · 48 tickers stored · newest 2026-11-27 · hb 20s
+  ago` (while it works: `working on 2026-11-20 (12 of 180 days)`), plus the lane's own sentence on a
+  second line - green working; amber `ERROR` (the reason follows), `STOPPED`, or `NO HEARTBEAT for
+  7m ... is TST-CM-History running?`; grey when it does not run on this PC (the laptop). Tooltip:
+  `CM idle`, `CM 12/180`, `CM ERR`, `CM stale 7m`. A pop-up notice when it goes into error or stops
+  reporting.
+- **Settings -> Data Ingest -> Interpolated history** (admins): state and the lane's sentence, the
+  tickers to keep and stored, the days still to compute, the newest converted session and the
+  newest stored day, each ticker's days / first / last ("not stored yet" for a new one), the last
+  error in red, and how to start it when it is not running. Refreshes every 30 s while the tab is
+  open.
+- The state file: `Get-Content state\cm_history.json`.
+- The log: `Get-Content logs\cm_history_worker.log -Tail 40 -Wait`.
+- A day whose file cannot be read is skipped for 5 min (the reason in the log and the card) and the
+  other days go on.
+
+---
+
 ## Notes / guardrails
 
 - **Isolation:** the app is genuinely public now (auth-gated). It holds no

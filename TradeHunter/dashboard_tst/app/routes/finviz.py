@@ -192,6 +192,22 @@ def option_calc_panel(request: Request, user: User = Depends(require_user), db: 
     return templates.TemplateResponse(request, "_option_calc_health.html", {"user": user, "oc": oc})
 
 
+@router.get("/cm-history", response_class=HTMLResponse)
+def cm_history_panel(request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    """The Interpolated history tab (v4.281): the Hermes lane that keeps the Interpolated surface's
+    day-by-day history per ticker (``services/cm_history_health``). An HTML fragment; the page
+    fetches it when the tab opens and every 30 s while it is open."""
+    from ..services import cm_history_health
+
+    try:
+        ch = cm_history_health.view(db=db)
+    except Exception as exc:  # noqa: BLE001 - shown in the tab, never a 500 page
+        return HTMLResponse('<div class="rounded-lg border border-rose-500/40 bg-rose-500/5 px-4 py-3 text-xs '
+                            'text-rose-200">The interpolated history status could not be read (%s).</div>'
+                            % type(exc).__name__)
+    return templates.TemplateResponse(request, "_cm_history_health.html", {"user": user, "ch": ch})
+
+
 @router.get("/logos", response_class=HTMLResponse)
 def logos_panel(request: Request, user: User = Depends(require_user)):
     """v4.222 - the Ticker Logos tab: how many logos the server has downloaded, how many tickers have none anywhere,

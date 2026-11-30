@@ -1824,8 +1824,8 @@ async def api_surface_xlsx(symbol: str = "", day: str = "latest", tab: str = "su
 
 @router.get("/api/surface/cm")
 async def api_surface_cm(symbol: str = "", day: str = "latest", side: str = "", band: str = "", exp: str = "",
-                         common: str = "1", horizons: str = "", rows: str = "", user: User = Depends(require_user),
-                         db: Session = Depends(get_db)):
+                         common: str = "1", horizons: str = "", rows: str = "", window: str = "",
+                         user: User = Depends(require_user), db: Session = Depends(get_db)):
     """The INTERPOLATED volatility surface (v4.171): the same rows re-cut on fixed horizons
     (``horizons=30,60,90``; default 30 days to two years) - each cell the IV interpolated linearly
     in total variance between the two listed expiries around the horizon (legs at least 7 days out,
@@ -1834,20 +1834,61 @@ async def api_surface_cm(symbol: str = "", day: str = "latest", side: str = "", 
     strike between the two listed strikes around each) unless ``rows=strike``; the by-strike grid is
     always in ``by_strike``. Every listed expiry is read and used as a leg: ``exp`` (all / monthly) is
     accepted but ignored here, and there is no ``dte`` cap. A bad ``horizons`` or ``rows`` value is a
-    400 ``{ok: false, error}``."""
-    from ..services import vol_cm
+    400 ``{ok: false, error}``.
+    v4.281: ``ranks`` ([[0..1 | None] per row per horizon]) + ``rank_meta`` ({src: "store" | "surface",
+    window_days, n, first, last}) - with the stored interpolated history (``vol_cm_store``, the
+    TST-CM-History lane) each cell's figure ranked in the cell's OWN past ``window`` days, the listed
+    tab's rule; ``src: "surface"`` (ranks None) when the ticker is not stored yet or the rows are strikes."""
+    from ..services import vol_cm, vol_history
 
     try:
         hs = vol_cm.norm_horizons(horizons or None)
         rm = vol_cm.norm_rows(rows or None)
     except ValueError as exc:
         return _err(str(exc))
+    try:
+        wd = vol_history.norm_window(window or None)
+    except ValueError:
+        wd = vol_history.DEFAULT_WINDOW
     out = await run_in_threadpool(_hist_call, vol_cm.surface_cm, symbol, day or "latest",
                                   side=side or None, band=band or None, expiries="all",
                                   common=_flag(common), horizons=hs, rows=rm)
     if out.get("ok"):
         out["levels"] = _levels_for(db, symbol)      # v4.192: the MATP and MBP lines on this grid too
+        out["ranks"], out["rank_meta"] = await run_in_threadpool(_cm_ranks, out, wd)
     return JSONResponse(out)
+
+
+def _cm_ranks(out: dict, window_days: int) -> tuple:
+    """v4.281: the Interpolated grid's own-history ranks from the stored history (``vol_cm_store.ranks``
+    with the grid's own figures): ``(ranks, rank_meta)``; ``(None, {src: "surface", ...})`` when the
+    ticker has no stored history, the rows are strikes, or the store cannot be read."""
+    from ..services import vol_cm_store
+
+    meta = {"src": "surface", "window_days": int(window_days), "n": 0}
+    rows_, hz = out.get("rows") or [], out.get("horizons") or []
+    if not rows_ or not out.get("on"):
+        return None, meta
+    values = {}
+    for r, row in enumerate(rows_):
+        for c, h in enumerate(hz):
+            v = (out.get("cells") or [[]])[r][c] if r < len(out.get("cells") or []) else None
+            if v is not None:
+                values[(int(h["days"]), float(row["m"]))] = float(v)
+    try:
+        rk = vol_cm_store.ranks(out["symbol"], day=str(out["on"])[:10], window_days=window_days,
+                                side=out.get("side") or "otm", values=values)
+    except Exception as exc:  # noqa: BLE001 - a bad file never breaks the surface
+        log.warning("interpolated surface: the stored history of %s could not be ranked (%s)", out.get("symbol"), exc)
+        rk = None
+    if not rk:
+        return None, meta
+    cells = {(int(k[0]), round(float(k[1]), 4)): v for k, v in rk["cells"].items()}
+    ranks = [[(cells.get((int(h["days"]), round(float(row["m"]), 4))) or {}).get("rank") for h in hz] for row in rows_]
+    n = sum(1 for row in ranks for v in row if v is not None)
+    return ranks, {"src": "store", "window_days": int(rk["window_days"]), "n": n, "first": rk["first"], "last": rk["last"],
+                   "stats": {"%d|%s" % (k[0], k[1]): {"lo": v["lo"], "hi": v["hi"], "n": v["n"], "pct": v["pct"]}
+                             for k, v in cells.items()}}
 
 
 @router.get("/interpolation", response_class=HTMLResponse)

@@ -741,6 +741,16 @@ platform**. Full blueprint: `dashboard_tst/DESIGN.md`; deploy runbook:
   leg's history). **Phase 2 NOT built**: a constant-maturity history per ticker/day at ATM and 25-delta
   (from the Parquet history, a Hermes job) to give that tab a rank tint, percentile and z-score - the
   user's pasted note (VIX-style, fix moneyness before tenor) is the spec for it.
+  **v4.281 (2026-11-30): the STORED interpolated history** (user: *"it take long time to load the history"*):
+  `services/vol_cm_store.py` keeps every cell of the Interpolated grid (10 horizons x 11 moneyness levels x 4 sides)
+  per session for every basket / watchlist ticker as `<option history root>\cm\<SYM>.parquet`, written by the Hermes
+  lane **`TST-CM-History`** (`deploy/cm_history_worker.py`, `setup_cm_history_task.ps1`, state `state\cm_history.json`,
+  Data Ingest card + tray line, DEPLOY.md section J; one day-file read covers all tickers; no Massive call). The hover's
+  history (`vol_cm_series.series`) reads the store first and rebuilds live only what it lacks; the Interpolated tiles are
+  coloured against each cell's OWN past window when the ticker is stored (`/options/api/surface/cm` `ranks` +
+  `rank_meta`, `window=`), else within the surface as before; a store-less ticker's root read is pre-warmed on load.
+  The v4.280 hover card (2026-11-30) dropped the within-surface bar at the user's request. After a pull touching the
+  lane: `deploy\setup_cm_history_task.ps1 -StartNow` + restart `IntradayBot-Tray`.
   **v4.175-4.181 (2026-10-20/21):** the Interpolated tab runs out to 2 years at fixed moneyness with a level
   bar per cell; the listed tab has a rank-window radio (30-365 calendar days), the ticker as the grid's
   heading (details in its tooltip), the next-pass countdown on the tab row, a coloured position bar in the
