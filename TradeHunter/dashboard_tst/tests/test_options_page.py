@@ -2050,8 +2050,9 @@ def test_the_page_has_the_rank_window(client, fake):
     assert "'<div class=\"vol-pos\"><i style=\"width:' + pct + '%;background:hsla(' + rankHue(rank) + ',70%,45%,.9)\"></i>'" in pb
     assert "'<b style=\"left:' + pct + '%\"></b></div>'" in pb and "vol-pos-ends" in pb
     assert ".vol-pop .vol-pos { position: relative; height: 6px;" in html
+    # v4.280: the Interpolated card's only bar is the cell against its OWN window (cmSeriesHtml), not this surface
     cmp_ = html[html.index("function cmPopHtml("):html.index("function placePop(")]
-    assert "posBar(lv, j.scale ? j.scale[0] : null, j.scale ? j.scale[1] : null, 'lowest', 'highest')" in cmp_
+    assert "posBar(lv," not in cmp_ and "cmSeriesHtml(cmSeriesFor(j, r, c), v, nowWord)" in cmp_
 
 
 def test_the_interpolated_hover_card_has_the_three_panels_and_its_own_history(client, fake):
@@ -2068,10 +2069,16 @@ def test_the_interpolated_hover_card_has_the_three_panels_and_its_own_history(cl
                    "vol += '<hr class=\"vol-sep\">' + cmSeriesHtml(cmSeriesFor(j, r, c), v, nowWord);",
                    "'<div class=\"vol-pop-row\"><span>' + esc(nowCap) + ', interpolated</span><b>'",
                    "vol += cmMoneyWork(j, r, c, b, v, hz);",
-                   "posBar(lv, j.scale ? j.scale[0] : null, j.scale ? j.scale[1] : null, 'lowest', 'highest')",
                    "The legs\\' greeks, weighted like the IV (by time'",
                    "Click: the interpolation page in a new window - the full working, the term structure and smile, the day-by-day history."):
         assert needle in cmp_, needle
+    # v4.280 (user: "in the Interpolated surface need to compare with own historical volatility instead of other
+    # expiry or other strike on the same surface"): the card no longer ranks the cell against the other cells of
+    # this surface - its only position bar is the cell against its OWN past-N-days range (cmSeriesHtml)
+    assert "Where this IV sits on this surface</span>" not in cmp_ and "posBar(lv," not in cmp_ and "cmLevel(j, v)" not in cmp_
+    sh = html[html.index("function cmSeriesHtml("):html.index("function cmModelHtml(")]
+    assert "'<div class=\"vol-pop-row\"><span>Where ' + nowWord + ' sits in that ' + wd + '-day range</span>" in sh
+    assert "posBar(rk, st.lo, st.hi)" in sh
     # the series: one request per cell after a 180 ms pause, kept in CM.series, the card redrawn when it lands
     sf = html[html.index("function cmSeriesFor("):html.index("function cmSeriesHtml(")]
     for needle in ("var q = cmCellQuery(j, r, c), key = cmSeriesKey(q), hit = CM.series[key];",

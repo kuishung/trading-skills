@@ -223,6 +223,22 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-11-30 - v4.280: Interpolated surface - the hover card ranks a cell against its OWN history only
+
+The user (a picture of the card's red "Where this IV sits on this surface - 100%" bar): *"in the Interpolated
+surface need to compare with own historical volatility instead of other expiry or other strike on the same
+surface"*. That bar ranked the cell's IV among the OTHER cells of the same surface (the 5th-95th percentile of
+the shown values, v4.172's stand-in until the constant-maturity history existed) - a far-dated or deep
+out-of-the-money cell always read near 100% simply because its IV is higher than the near, at-the-money cells.
+
+- `templates/options.html` (`cmPopHtml`): the "Where this IV sits on this surface" row and its bar are gone
+  from the Interpolated tab's hover card. The Volatility panel is now the IV and its working, then the cell's
+  own day-by-day interpolated history (v4.210, `/options/api/cm/series`): the past-N-days range, where today
+  sits in it, the days with a lower IV, the sparkline with the E lines.
+- Unchanged: the tiles' tint and the slim bar under each tile still come from the cell's level within this
+  surface (there is no stored constant-maturity history per cell yet - the phase-2 job); the legend says so.
+- `tests/test_options_page.py`: the card has no within-surface bar; the own-range bar is in `cmSeriesHtml`.
+
 ### 2026-11-27 - v4.279: Option Finder - a right-click shares a call to Discord & Telegram, with the chart picture; the Curated page's Option setups panel
 
 The user: *"in option finder, i want a right click on the tiles or the table item it will give the moderator and above

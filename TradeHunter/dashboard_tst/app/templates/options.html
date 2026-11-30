@@ -3075,16 +3075,12 @@
     } else if (j.has_greeks === false) {
       figs = '<div class="vol-cap">Greeks and prices are on the latest pass only.</div>';
     }
-    // Volatility: the cell's IV and how it was derived, where it sits on this surface, then its own history
+    // Volatility: the cell's IV and how it was derived, then where it sits in ITS OWN history. v4.280 (user: "in
+    // the Interpolated surface need to compare with own historical volatility instead of other expiry or other
+    // strike on the same surface"): the "Where this IV sits on this surface" bar (the cell against the other
+    // cells, v4.172's stand-in) is gone from the card - the comparison is the cell's own past-N-days range below.
     var vol = '<div class="vol-pop-row"><span>' + esc(nowCap) + ', interpolated</span><b>' + (v == null ? '-' : num(v, 1) + '%') + '</b></div>';
     vol += cmMoneyWork(j, r, c, b, v, hz);
-    var lv = cmLevel(j, v);
-    if (lv != null) {
-      vol += '<hr class="vol-sep">' +
-             '<div class="vol-pop-row"><span>Where this IV sits on this surface</span><b class="whitespace-nowrap vol-rk-tx" style="' + rankText(lv) + '">' +
-             Math.round(lv * 100) + '%</b></div>' +
-             posBar(lv, j.scale ? j.scale[0] : null, j.scale ? j.scale[1] : null, 'lowest', 'highest');
-    }
     vol += '<hr class="vol-sep">' + cmSeriesHtml(cmSeriesFor(j, r, c), v, nowWord);
     h += popPanel('Greeks', figs) + popPanel('Volatility', vol) + cmModelHtml(j, x, k, hz, v, mon ? j.rows[r] : null);
     h += '<hr class="vol-sep">' + '<div class="vol-cap">Click: the interpolation page in a new window - the full working, the term structure and smile, the day-by-day history.</div>';
