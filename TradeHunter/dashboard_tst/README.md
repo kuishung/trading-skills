@@ -227,6 +227,21 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-11-30 - v4.282: Interpolated surface - the hover card's position bar at once (from the stored stats), the chart when the series lands
+
+The user (the listed tab's card beside it): *"i still need the progress bar in the interpolated vol surface when hover
+and also the chart like the one in vol surface"*. The Interpolated card had both, but only once the cell's series had
+arrived - on a ticker the lane has not stored yet that is the long rebuild, so the card showed "History loading" and
+nothing else. The listed tab shows its bar at once because the ranks come with the surface.
+
+- `templates/options.html` (`cmQuickBar`, `cmSeriesHtml(hit, cur, nowWord, j, r, c)`): for a stored ticker the card
+  draws the own-history block at once from the stats that came with the surface (`rank_meta.stats["<h>|<m>"]`: the
+  window's low / high, the sessions, the share of days below) - "Past 365 days, N sessions · stored", the range, where
+  today sits, the bar, the days with a lower IV - and says "Chart loading" until the series lands, then the full block
+  with the sparkline (E lines, the band, today) replaces it. A ticker without stored history still waits for the rebuild
+  (its root read is pre-warmed since v4.281) and its words say so.
+- `routes/options_page.py`: `rank_meta.stats` keys use `%g` ("60|1", "60|0.975") so the page's `String(row.m)` matches.
+
 ### 2026-11-30 - v4.281: Interpolated surface - the STORED interpolated history (the TST-CM-History lane); tiles coloured against their own past; the pre-warm
 
 The user (hovering ADBE on Hermes, "History loading ... 8 s so far"): *"it take long time to load the history"*,

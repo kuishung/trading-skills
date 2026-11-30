@@ -1817,7 +1817,8 @@ def test_the_interpolated_surface_ranks_each_cell_in_its_own_stored_history(clie
     assert j["ranks"][rows_.index(1.0)][1] == 0.25 and j["ranks"][rows_.index(0.95)][1] == 1.0
     assert j["ranks"][rows_.index(1.05)][1] is None and j["ranks"][rows_.index(1.0)][0] is None
     assert j["rank_meta"]["src"] == "store" and j["rank_meta"]["window_days"] == 90 and j["rank_meta"]["n"] == 2
-    assert j["rank_meta"]["first"] == "2025-10-08" and j["rank_meta"]["stats"]["60|1.0"] == {"lo": 30.0, "hi": 40.0, "n": 12, "pct": 0.2}
+    assert j["rank_meta"]["first"] == "2025-10-08" and j["rank_meta"]["stats"]["60|1"] == {"lo": 30.0, "hi": 40.0, "n": 12, "pct": 0.2}
+    assert "60|0.95" in j["rank_meta"]["stats"]                      # v4.282: %g keys, as the page's String(row.m)
     k = client.get("/options/api/surface/cm", params={"symbol": "AAPL", "rows": "strike"}).json()
     assert k["ok"] is True and k["ranks"] is None and k["rank_meta"]["src"] == "surface"
     bad = client.get("/options/api/surface/cm", params={"symbol": "AAPL", "window": "zzz"}).json()
@@ -2107,7 +2108,14 @@ def test_the_page_has_the_rank_window(client, fake):
     assert ".vol-pop .vol-pos { position: relative; height: 6px;" in html
     # v4.280: the Interpolated card's only bar is the cell against its OWN window (cmSeriesHtml), not this surface
     cmp_ = html[html.index("function cmPopHtml("):html.index("function placePop(")]
-    assert "posBar(lv," not in cmp_ and "cmSeriesHtml(cmSeriesFor(j, r, c), v, nowWord)" in cmp_
+    assert "posBar(lv," not in cmp_ and "cmSeriesHtml(cmSeriesFor(j, r, c), v, nowWord, j, r, c)" in cmp_
+    # v4.282: the bar at once from the surface's stored stats (rank_meta.stats["<h>|<m>"]), the chart when the series lands
+    qb = html[html.index("function cmQuickBar("):html.index("function cmSeriesHtml(")]
+    assert "j.rank_meta.stats[String(j.horizons[c].days) + '|' + String(j.rows[r].m)]" in qb
+    assert "posBar(rk, st.lo, st.hi)" in qb and "if (!cmOwn(j) || !j.rows || !j.horizons || !j.rank_meta.stats || cur == null) return '';" in qb
+    sh2 = html[html.index("function cmSeriesHtml("):html.index("function cmModelHtml(")]
+    assert "var quick = (j && r != null) ? cmQuickBar(j, r, c, cur, nowWord) : '';" in sh2
+    assert "return quick + '<div class=\"text-slate-500 mt-1\">' + (quick ? 'Chart loading - ' : 'History loading - ')" in sh2
 
 
 def test_the_interpolated_hover_card_has_the_three_panels_and_its_own_history(client, fake):
@@ -2121,7 +2129,7 @@ def test_the_interpolated_hover_card_has_the_three_panels_and_its_own_history(cl
     html = client.get("/options", params={"tab": "cm"}).text
     cmp_ = html[html.index("function cmPopHtml("):html.index("function placePop(")]
     for needle in ("h += popPanel('Greeks', figs) + popPanel('Volatility', vol) + cmModelHtml(j, x, k, hz, v, mon ? j.rows[r] : null);",
-                   "vol += '<hr class=\"vol-sep\">' + cmSeriesHtml(cmSeriesFor(j, r, c), v, nowWord);",
+                   "vol += '<hr class=\"vol-sep\">' + cmSeriesHtml(cmSeriesFor(j, r, c), v, nowWord, j, r, c);",
                    "'<div class=\"vol-pop-row\"><span>' + esc(nowCap) + ', interpolated</span><b>'",
                    "vol += cmMoneyWork(j, r, c, b, v, hz);",
                    "The legs\\' greeks, weighted like the IV (by time'",
@@ -2147,7 +2155,7 @@ def test_the_interpolated_hover_card_has_the_three_panels_and_its_own_history(cl
     assert "if (j.rows) q.m = j.rows[r].m; else q.k = j.strikes[r];" in cq
     assert "if (j.source !== 'latest' && j.on) q.end = j.on;" in cq and "window: winChosen()" in cq
     sh = html[html.index("function cmSeriesHtml("):html.index("function cmModelHtml(")]
-    for needle in ("History loading - this cell\\'s interpolated IV, day by day' +", "the first look at a stock reads a year of day files", "History unavailable: ",
+    for needle in ("'this cell\\'s interpolated IV, day by day' +", "the first look at a stock reads a year of day files", "History unavailable: ",
                    "'<div class=\"vol-pop-row\"><span>Past ' + wd + ' days, ' + intText(st.n) + ' sessions'",
                    "rk = Math.max(0, Math.min(1, (cur - st.lo) / (st.hi - st.lo)));", "posBar(rk, st.lo, st.hi)",
                    "Days with a lower IV than ' + nowWord",

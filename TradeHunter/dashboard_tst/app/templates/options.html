@@ -3011,10 +3011,29 @@
     }, 180);
     return hit;
   }
-  function cmSeriesHtml(hit, cur, nowWord) {   // the Volatility panel's second half: the cell against its own past
-    if (!hit || hit.state === 'loading') return '<div class="text-slate-500 mt-1">History loading - this cell\'s interpolated IV, day by day' +
+  // v4.282 (user: "i still need the progress bar in the interpolated vol surface when hover and also the chart like
+  // the one in vol surface"): the position bar AT ONCE, from the stored stats that came with the surface
+  // (rank_meta.stats, the cell's own past window), as the listed tab's card has it - the series (and its chart)
+  // arrives a moment later for a stored ticker, or after the rebuild for one the lane has not stored yet
+  function cmQuickBar(j, r, c, cur, nowWord) {
+    if (!cmOwn(j) || !j.rows || !j.horizons || !j.rank_meta.stats || cur == null) return '';
+    var st = j.rank_meta.stats[String(j.horizons[c].days) + '|' + String(j.rows[r].m)];
+    if (!st || !(st.hi > st.lo) || !st.n) return '';
+    var rk = Math.max(0, Math.min(1, (cur - st.lo) / (st.hi - st.lo))), wd = j.rank_meta.window_days;
+    return '<div class="vol-pop-row"><span>Past ' + wd + ' days, ' + intText(st.n) + ' sessions <span class="text-slate-500" title="From the stored interpolated history (the TST-CM-History lane)">· stored</span></span>' +
+           '<span class="whitespace-nowrap">' + num(st.lo, 1) + '% - ' + num(st.hi, 1) + '%</span></div>' +
+           '<div class="vol-pop-row"><span>Where ' + nowWord + ' sits in that ' + wd + '-day range</span><b class="whitespace-nowrap vol-rk-tx" style="' + rankText(rk) + '">' +
+           Math.round(rk * 100) + '%</b></div>' +
+           posBar(rk, st.lo, st.hi) +
+           '<div class="vol-cap">0% = at its lowest IV of the past ' + wd + ' days, 100% = at its highest</div>' +
+           '<div class="vol-pop-row"><span>Days with a lower IV than ' + nowWord + '</span><span class="whitespace-nowrap">' +
+           Math.round(st.pct * 100) + '% (' + intText(Math.round(st.pct * st.n)) + ' of ' + intText(st.n) + ')</span></div>';
+  }
+  function cmSeriesHtml(hit, cur, nowWord, j, r, c) {   // the Volatility panel's second half: the cell against its own past
+    var quick = (j && r != null) ? cmQuickBar(j, r, c, cur, nowWord) : '';
+    if (!hit || hit.state === 'loading') return quick + '<div class="text-slate-500 mt-1">' + (quick ? 'Chart loading - ' : 'History loading - ') + 'this cell\'s interpolated IV, day by day' +
       (hit && hit.elapsed ? ' (' + Math.round(hit.elapsed) + ' s so far; the first look at a stock reads a year of day files)' : '') + '...</div>';
-    if (hit.state === 'failed') return '<div class="text-slate-500 mt-1">History unavailable: ' + esc(hit.why) + '.</div>';
+    if (hit.state === 'failed') return quick + '<div class="text-slate-500 mt-1">History unavailable: ' + esc(hit.why) + '.</div>';
     var s = hit.s, st = s.stats, wd = s.window_days || winChosen();
     if (!st || !st.n) {
       var why = (s.rows || []).map(function (r) { return r.why; }).filter(Boolean);
@@ -3120,7 +3139,7 @@
     // cells, v4.172's stand-in) is gone from the card - the comparison is the cell's own past-N-days range below.
     var vol = '<div class="vol-pop-row"><span>' + esc(nowCap) + ', interpolated</span><b>' + (v == null ? '-' : num(v, 1) + '%') + '</b></div>';
     vol += cmMoneyWork(j, r, c, b, v, hz);
-    vol += '<hr class="vol-sep">' + cmSeriesHtml(cmSeriesFor(j, r, c), v, nowWord);
+    vol += '<hr class="vol-sep">' + cmSeriesHtml(cmSeriesFor(j, r, c), v, nowWord, j, r, c);
     h += popPanel('Greeks', figs) + popPanel('Volatility', vol) + cmModelHtml(j, x, k, hz, v, mon ? j.rows[r] : null);
     h += '<hr class="vol-sep">' + '<div class="vol-cap">Click: the interpolation page in a new window - the full working, the term structure and smile, the day-by-day history.</div>';
     return h;

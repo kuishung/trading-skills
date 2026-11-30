@@ -1887,7 +1887,8 @@ def _cm_ranks(out: dict, window_days: int) -> tuple:
     ranks = [[(cells.get((int(h["days"]), round(float(row["m"]), 4))) or {}).get("rank") for h in hz] for row in rows_]
     n = sum(1 for row in ranks for v in row if v is not None)
     return ranks, {"src": "store", "window_days": int(rk["window_days"]), "n": n, "first": rk["first"], "last": rk["last"],
-                   "stats": {"%d|%s" % (k[0], k[1]): {"lo": v["lo"], "hi": v["hi"], "n": v["n"], "pct": v["pct"]}
+                   # v4.282: keyed "<h>|<m>" with %g so the page's String(row.m) matches ("60|1", "60|0.975")
+                   "stats": {"%d|%g" % (k[0], k[1]): {"lo": v["lo"], "hi": v["hi"], "n": v["n"], "pct": v["pct"]}
                              for k, v in cells.items()}}
 
 
