@@ -1,42 +1,166 @@
-{# v4.275: a discussion's chat strip - Discord, Telegram and app contributions merged in time order, a composer
-   that posts through services/discussions.post (stored, mirrored to the chats). Self-polls every 15 s.
-   Context: d, messages=[{author,text,ts,ts_iso,channel,source,me,is_opener}], links={discord,telegram}, can_moderate, user. #}
+{# v4.288: a discussion's chat window, styled and behaving like Telegram Web - bubbles (others left with an avatar,
+   mine right), day dividers, replies, photos, the unread line, live polling, an Enter-to-send composer. The shell is
+   drawn here; /static/chat.js (window.THChat) draws the messages from the boot JSON below and keeps them live
+   through GET /discussions/<id>/messages?after=<last_id> and POST /discussions/<id>/post (JSON). Swapped into
+   #dscbox by HTMX on several pages: each swap mounts again and stops the previous poller for the discussion.
+   Context: d, messages=[{id, author, author_key, me, text, ts_iso, channel, source, is_opener, edited, reply, photo}],
+   links={discord, telegram}, can_moderate, user, me={id, name}. #}
 {% if d %}
-<div hx-get="/discussions/{{ d.id }}/chat" hx-trigger="load delay:15s" hx-target="#dscbox" hx-swap="innerHTML"></div>
-<div id="dscscroll" class="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
-  {% for m in messages %}
-  <div class="flex flex-col {% if m.me %}items-end{% endif %}">
-    <div class="flex items-center gap-1.5 text-[10px] text-slate-500 mb-0.5">
-      <span class="font-medium text-slate-400">{{ m.author }}</span>
-      <span class="px-1 rounded {% if m.source == 'discord' %}bg-indigo-500/20 text-indigo-300{% elif m.source == 'telegram' %}bg-sky-500/20 text-sky-300{% else %}bg-slate-700/40 text-slate-400{% endif %}">{{ m.source }}</span>
-      {% if m.is_opener %}<span class="px-1 rounded bg-emerald-500/15 text-emerald-300">opener</span>{% endif %}
-      {% if m.ts_iso %}<time class="dsc-ts" data-utc="{{ m.ts_iso }}">{{ m.ts[11:16] }}</time>{% endif %}
-    </div>
-    <div class="rounded-lg px-2.5 py-1 text-[13px] max-w-[92%] whitespace-pre-line leading-relaxed {% if m.me %}bg-emerald-600/20 text-emerald-100{% else %}bg-slate-800/70 text-slate-200{% endif %}">{{ m.text }}</div>
+<style>
+  .thchat { --thc-bg:#0e1621; --thc-in:#182533; --thc-out:#2b5278; --thc-tx:#f5f5f5; --thc-meta:#6d7f8f;
+            --thc-meta-out:#7da8d3; --thc-link:#6ab3f3; --thc-pill:rgba(0,0,0,.35); --thc-pill-tx:#fff;
+            --thc-comp:#17212b; --thc-comp-bd:#0e1621; --thc-acc:#5288c1; --thc-quote-bg:rgba(255,255,255,.06);
+            --thc-unread-bg:rgba(23,33,43,.85); --thc-flash:rgba(82,136,193,.35); --thc-fail:#e5534b; }
+  html.light .thchat { --thc-bg:#dbe6ee; --thc-in:#ffffff; --thc-out:#effdde; --thc-tx:#000000; --thc-meta:#a0acb6;
+            --thc-meta-out:#5fa95a; --thc-link:#168acd; --thc-pill:rgba(80,100,110,.32); --thc-pill-tx:#fff;
+            --thc-comp:#ffffff; --thc-comp-bd:#dfe1e5; --thc-acc:#3390ec; --thc-quote-bg:rgba(51,144,236,.08);
+            --thc-unread-bg:rgba(255,255,255,.9); --thc-flash:rgba(51,144,236,.25); --thc-fail:#d93a32; }
+  .thchat { background:var(--thc-bg); color:var(--thc-tx); border-radius:10px; overflow:hidden; }
+  .thc-list { overscroll-behavior:contain; padding:6px 10px 10px; scroll-behavior:auto; }
+  .thc-day, .thc-unread { display:flex; justify-content:center; margin:10px 0 6px; }
+  .thc-day span { background:var(--thc-pill); color:var(--thc-pill-tx); font-size:12px; font-weight:500; padding:3px 10px; border-radius:12px; }
+  .thc-unread { margin:8px -10px; background:var(--thc-unread-bg); }
+  .thc-unread span { color:var(--thc-acc); font-size:12.5px; font-weight:500; padding:4px 0; }
+  .thc-row { display:flex; align-items:flex-end; gap:6px; margin-top:2px; position:relative; border-radius:8px; transition:background .6s; }
+  .thc-row.thc-first { margin-top:8px; }
+  .thc-row.thc-out { justify-content:flex-end; }
+  .thc-row.thc-flash { background:var(--thc-flash); transition:none; }
+  .thc-av { width:34px; height:34px; border-radius:50%; flex:none; color:#fff; font-size:13px; font-weight:600;
+            display:flex; align-items:center; justify-content:center; visibility:hidden; user-select:none; }
+  .thc-row.thc-last .thc-av { visibility:visible; }
+  .thc-bubble { position:relative; max-width:70%; min-width:56px; background:var(--thc-in); padding:5px 9px 6px;
+                border-radius:14px; font-size:14px; line-height:1.36; box-shadow:0 1px 1px rgba(0,0,0,.12); }
+  .thc-compact .thc-bubble { max-width:92%; font-size:13px; }
+  .thc-compact .thc-av { width:28px; height:28px; font-size:11px; }
+  .thc-out .thc-bubble { background:var(--thc-out); }
+  /* the tail: the last bubble of a run has its corner squared on the author's side and a small curl */
+  .thc-in.thc-last .thc-bubble { border-bottom-left-radius:4px; }
+  .thc-out.thc-last .thc-bubble { border-bottom-right-radius:4px; }
+  .thc-in.thc-last .thc-bubble::before, .thc-out.thc-last .thc-bubble::before {
+      content:""; position:absolute; bottom:0; width:10px; height:14px; background:inherit; }
+  .thc-in.thc-last .thc-bubble::before { left:-7px; clip-path:path('M10 0 V14 H0 C5 13 9 9 10 0 Z'); }
+  .thc-out.thc-last .thc-bubble::before { right:-7px; clip-path:path('M0 0 V14 H10 C5 13 1 9 0 0 Z'); }
+  .thc-in:not(.thc-first) .thc-bubble { border-top-left-radius:6px; }
+  .thc-out:not(.thc-first) .thc-bubble { border-top-right-radius:6px; }
+  .thc-in:not(.thc-last) .thc-bubble { border-bottom-left-radius:6px; }
+  .thc-out:not(.thc-last) .thc-bubble { border-bottom-right-radius:6px; }
+  .thc-name { font-size:13px; font-weight:600; margin-bottom:1px; display:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .thc-first .thc-name { display:block; }
+  .thc-opener { box-shadow:inset 3px 0 0 var(--thc-acc), 0 1px 1px rgba(0,0,0,.12); }
+  .thc-opener-tag { font-size:10.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--thc-acc); font-weight:600; }
+  .thc-text { white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; }
+  .thc-link { color:var(--thc-link); text-decoration:none; } .thc-link:hover { text-decoration:underline; }
+  .thc-meta { float:right; display:inline-flex; align-items:center; gap:4px; margin:6px -3px -4px 10px; position:relative; top:2px;
+              font-size:11.5px; line-height:1; color:var(--thc-meta); white-space:nowrap; user-select:none; }
+  .thc-out .thc-meta { color:var(--thc-meta-out); }
+  .thc-time { cursor:default; }
+  .thc-ico { width:14px; height:14px; fill:currentColor; }
+  .thc-src { font-size:9px; font-weight:700; padding:1px 3px; border-radius:3px; letter-spacing:.03em; }
+  .thc-src-tg { background:rgba(42,171,238,.22); color:#2aabee; }
+  .thc-src-dc { background:rgba(88,101,242,.25); color:#8b96ff; }
+  html.light .thc-src-dc { color:#5865f2; }
+  .thc-quote { display:block; border-left:3px solid var(--thc-q,#65aadd); background:var(--thc-quote-bg);
+               border-radius:4px; padding:2px 8px; margin:2px 0 4px; cursor:pointer; min-width:0; }
+  .thc-quote-name { font-size:12.5px; font-weight:600; color:var(--thc-q,#65aadd); }
+  .thc-quote-text { font-size:13px; opacity:.85; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:420px; }
+  .thc-photo { display:block; margin:2px -5px 4px; }
+  .thc-photo img { display:block; max-width:320px; width:100%; max-height:420px; object-fit:cover; border-radius:10px; }
+  .thc-compact .thc-photo img { max-width:240px; }
+  .thc-photo-only { padding:3px; }
+  .thc-photo-only .thc-photo { margin:0; }
+  .thc-photo-only .thc-text { position:absolute; right:10px; bottom:9px; }
+  .thc-photo-only .thc-meta { float:none; margin:0; top:0; background:rgba(0,0,0,.45); color:#fff; padding:3px 6px; border-radius:9px; }
+  .thc-act { align-self:center; opacity:0; width:28px; height:28px; border-radius:50%; display:flex; align-items:center;
+             justify-content:center; color:var(--thc-meta); background:var(--thc-comp); flex:none; transition:opacity .12s; }
+  .thc-act .thc-ico { width:16px; height:16px; }
+  .thc-out .thc-act { order:-1; }
+  .thc-row:hover .thc-act { opacity:1; }
+  .thc-act:hover { color:var(--thc-acc); }
+  @media (hover:none) { .thc-act { display:none; } }
+  .thc-sending .thc-bubble { opacity:.6; }
+  .thc-failed .thc-bubble { box-shadow:inset 0 0 0 1px var(--thc-fail); }
+  .thc-retry { display:block; clear:both; margin-top:2px; font-size:11.5px; color:var(--thc-fail); }
+  .thc-retry:hover { text-decoration:underline; }
+  .thc-down { position:absolute; right:14px; bottom:12px; width:42px; height:42px; border-radius:50%; background:var(--thc-comp);
+              color:var(--thc-meta); box-shadow:0 1px 4px rgba(0,0,0,.3); display:flex; align-items:center; justify-content:center;
+              font-size:20px; opacity:0; pointer-events:none; transform:translateY(8px); transition:opacity .15s, transform .15s; z-index:3; }
+  .thc-down.thc-show { opacity:1; pointer-events:auto; transform:none; }
+  .thc-down-n { position:absolute; top:-6px; left:50%; transform:translateX(-50%); min-width:20px; height:20px; padding:0 5px;
+                border-radius:10px; background:var(--thc-acc); color:#fff; font-size:11.5px; font-weight:600; line-height:20px; text-align:center; }
+  .thc-links { background:var(--thc-comp); border-bottom:1px solid var(--thc-comp-bd); }
+  .thc-composer { background:var(--thc-comp); border-top:1px solid var(--thc-comp-bd); }
+  .thc-replybar { border-left:2px solid var(--thc-q,#65aadd); }
+  .thc-input { background:transparent; color:var(--thc-tx); resize:none; outline:none; line-height:20px; font-size:14px; }
+  .thc-input::placeholder { color:var(--thc-meta); }
+  /* base.html paints every textarea as a bordered control (with !important); Telegram's composer has none */
+  html .thchat textarea.thc-input, html.light .thchat textarea.thc-input, html .thchat textarea.thc-input:focus {
+      background:transparent !important; border:0 !important; box-shadow:none !important; color:var(--thc-tx) !important;
+      border-radius:0 !important; font-size:14px; }
+  .thc-send { width:38px; height:38px; border-radius:50%; background:var(--thc-acc); color:#fff; display:flex; align-items:center; justify-content:center; flex:none; }
+  .thc-send:hover { filter:brightness(1.1); }
+  .thc-clip { color:var(--thc-meta); opacity:.55; cursor:not-allowed; }
+  .thc-empty { color:var(--thc-meta); }
+  .thc-empty span { background:var(--thc-pill); color:var(--thc-pill-tx); }
+</style>
+<div id="thchat-{{ d.id }}" class="thchat flex-1 min-h-0 flex flex-col" data-did="{{ d.id }}">
+  {% if links.discord or links.telegram %}
+  <div class="thc-links shrink-0 flex items-center gap-3 px-3 py-1 text-[11px]">
+    {% if links.discord %}<a href="{{ links.discord }}" target="_blank" rel="noopener" class="text-indigo-400 hover:underline">Open in Discord &#8599;</a>{% endif %}
+    {% if links.telegram %}<a href="{{ links.telegram }}" target="_blank" rel="noopener" class="text-sky-400 hover:underline">Open in Telegram &#8599;</a>{% endif %}
   </div>
-  {% else %}
-  <p class="text-[12px] text-slate-500">No contributions yet{% if links.discord or links.telegram %} &mdash; write below, in Discord or in Telegram{% endif %}.</p>
-  {% endfor %}
-</div>
-<div class="shrink-0 pt-2 space-y-1.5">
-  <div class="flex items-center gap-3 text-[11px]">
-    {% if links.discord %}<a href="{{ links.discord }}" target="_blank" rel="noopener" class="text-indigo-300 hover:text-indigo-200">Reply in Discord &#8599;</a>{% endif %}
-    {% if links.telegram %}<a href="{{ links.telegram }}" target="_blank" rel="noopener" class="text-sky-300 hover:text-sky-200">Reply in Telegram &#8599;</a>{% endif %}
-  </div>
-  {% if d.status == 'open' %}
-  <form method="post" action="/discussions/{{ d.id }}/post" hx-post="/discussions/{{ d.id }}/post" hx-target="#dscbox" hx-swap="innerHTML" class="flex gap-1.5">
-    <input name="body" required autocomplete="off" placeholder="Message&hellip; (also posted into the chats)"
-           class="flex-1 min-w-0 rounded bg-slate-950/60 border border-slate-700 px-2.5 py-1.5 text-[13px] focus:border-emerald-500 outline-none">
-    <button class="text-[13px] px-3 rounded bg-emerald-600 hover:bg-emerald-500 font-medium text-white">Send</button>
-  </form>
-  {% else %}
-  <p class="text-[11px] text-slate-500">This discussion is closed.</p>
   {% endif %}
+  <div class="relative flex-1 min-h-0">
+    <div data-role="list" class="thc-list absolute inset-0 overflow-y-auto" aria-live="polite">
+      <div data-role="empty" class="thc-empty h-full flex items-center justify-center text-center px-4" {% if messages %}style="display:none"{% endif %}>
+        <span class="text-[12.5px] px-3 py-1.5 rounded-xl">No contributions yet{% if links.discord or links.telegram %} &mdash; write below, in Discord or in Telegram{% endif %}.</span>
+      </div>
+    </div>
+    <button type="button" data-role="down" class="thc-down" title="Go to the latest message" aria-label="Go to the latest message">
+      <svg viewBox="0 0 24 24" class="thc-ico" style="width:22px;height:22px"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>
+      <span data-role="down-n" class="thc-down-n" style="display:none">0</span>
+    </button>
+  </div>
+  <div data-role="closed" class="thc-composer shrink-0 px-3 py-2.5 text-center text-[12.5px] thc-empty" {% if d.status == 'open' %}style="display:none"{% endif %}>This discussion is closed.</div>
+  <div data-role="composer" class="thc-composer shrink-0" {% if d.status != 'open' %}style="display:none"{% endif %}>
+    <div data-role="replybar" class="flex items-center gap-2 px-3 pt-2" style="display:none">
+      <svg viewBox="0 0 24 24" class="thc-ico shrink-0" style="width:20px;height:20px;color:var(--thc-acc)"><path d="M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z"/></svg>
+      <div class="thc-replybar flex-1 min-w-0 pl-2">
+        <div data-role="reply-name" class="text-[12.5px] font-semibold truncate"></div>
+        <div data-role="reply-text" class="text-[12.5px] truncate" style="opacity:.8"></div>
+      </div>
+      <button type="button" data-role="reply-cancel" class="shrink-0 text-lg leading-none px-1.5" style="color:var(--thc-meta)" title="Cancel the reply (Esc)" aria-label="Cancel the reply">&times;</button>
+    </div>
+    {# a real form, so a page without JS still posts (the legacy form post); chat.js sends it as JSON instead #}
+    <form data-role="form" method="post" action="/discussions/{{ d.id }}/post" class="flex items-end gap-2 px-2 py-2">
+      <span class="thc-clip shrink-0 p-1.5" title="Attachments are not sent from the web app - photos come from Telegram or Discord" aria-disabled="true">
+        <svg viewBox="0 0 24 24" class="thc-ico" style="width:22px;height:22px"><path d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6H10v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6z"/></svg>
+      </span>
+      <textarea data-role="input" name="body" rows="1" maxlength="4000" placeholder="Message (also posted into the chats)" aria-label="Message"
+                class="thc-input flex-1 min-w-0 py-[9px] px-1" style="height:38px"></textarea>
+      <button type="submit" data-role="send" class="thc-send" title="Send (Enter) - Shift+Enter for a new line" aria-label="Send">
+        <svg viewBox="0 0 24 24" class="thc-ico" style="width:20px;height:20px"><path d="M3.4 20.4 21 12 3.4 3.6 3.3 10.2 15.9 12 3.3 13.8z"/></svg>
+      </button>
+    </form>
+  </div>
+  <script type="application/json" id="dsc-boot-{{ d.id }}">{{ {"did": d.id, "status": d.status, "me": me if me is defined and me else {"id": user.id if user else none, "name": (user.display_name or user.email) if user else ""}, "links": links or {}, "messages": messages or []}|tojson }}</script>
 </div>
-<script>(function(){
-  document.querySelectorAll('#dscscroll .dsc-ts').forEach(function(el){
-    var d = new Date(el.getAttribute('data-utc')); if (!isNaN(d.getTime())) el.textContent = d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+<script>(function () {
+  var did = {{ d.id }}, src = '/static/chat.js?v={{ version }}';
+  // idempotent loader: chat.js is fetched once per page however many times the fragment is swapped in
+  window.__thChatLoad = window.__thChatLoad || function (url) {
+    window.__thChatP = window.__thChatP || {};
+    if (window.THChat) return Promise.resolve();
+    if (!window.__thChatP[url]) window.__thChatP[url] = new Promise(function (ok, bad) {
+      var s = document.createElement('script'); s.src = url; s.onload = ok; s.onerror = bad; document.head.appendChild(s);
+    });
+    return window.__thChatP[url];
+  };
+  window.__thChatLoad(src).then(function () {
+    var root = document.getElementById('thchat-' + did), boot = document.getElementById('dsc-boot-' + did);
+    if (!root || !boot || !window.THChat) return;
+    var b = {}; try { b = JSON.parse(boot.textContent); } catch (e) { /* bad payload: an empty window */ }
+    window.THChat.mount(root, {did: did, me: b.me, status: b.status, messages: b.messages || [], links: b.links,
+                               pollMs: 4000, compact: 'auto'});
   });
-  var e = document.getElementById('dscscroll'); if (e) e.scrollTop = e.scrollHeight;
 })();</script>
 {% endif %}

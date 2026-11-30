@@ -16,7 +16,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
@@ -49,7 +49,12 @@ def _chat_ctx(db: Session, user: User, d: Discussion | None, *, fresh: bool = Tr
     return {"user": user, "d": d, "messages": msgs,
             "links": discussions.links(d) if d else {}, "kind_labels": discussions.KIND_LABELS,
             "subject_url": discussions.subject_url(d.kind, d.ref) if d else None,
-            "can_moderate": bool(getattr(user, "can_moderate", False))}
+            "can_moderate": bool(getattr(user, "can_moderate", False)),
+            "me": {"id": user.id, "name": discussions._name(user)}}                        # v4.288
+
+
+def _me(user: User) -> dict:
+    return {"id": user.id, "name": discussions._name(user)}
 
 
 @router.get("", response_class=HTMLResponse)
@@ -63,6 +68,13 @@ def discussions_home(request: Request, kind: str = "", status: str = "open", id:
     if status != "all":
         q = q.filter(Discussion.status == status)
     rows = q.order_by(Discussion.last_activity_at.desc().nullslast(), Discussion.id.desc()).limit(200).all()
+    for r in rows:                                     # v4.288: the chat list's preview (the newest message)
+        last = discussions.last_message(db, r)
+        r.last_text = (last.text if last else "") or ""
+        r.last_author = (last.author_name if last else "") or ""
+        r.last_id = last.id if last else 0
+        r.last_me = bool(last and last.user_id == user.id)      # my own last message is never "unread"
+        r.last_at_iso = (last.posted_at.strftime("%Y-%m-%dT%H:%M:%SZ") if last and last.posted_at else "")
     sel = db.get(Discussion, id) if id else (rows[0] if rows else None)
     ctx = {
         "user": user, "rows": rows, "sel": sel, "kind": kind, "status": status,
@@ -81,6 +93,32 @@ def discussion_chat(did: int, request: Request, user: User = Depends(require_use
     return templates.TemplateResponse(request, "_discussion_chat.html", _chat_ctx(db, user, d))
 
 
+@router.get("/{did}/messages")
+def discussion_messages(did: int, after: int = 0, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    """v4.288 (user: "telegram-web style windows for discussion including its function"): the chat window's
+    feed - every message oldest first, or with ``after=<id>`` only the ones past it (the 4-second poll). A
+    Discord thread is re-read first when it is over 10 s old (as the strip did)."""
+    d = db.get(Discussion, did)
+    if d is None:
+        return JSONResponse({"ok": False, "error": "no such discussion"}, status_code=404)
+    _chat_ctx(db, user, d)                             # the Discord re-read, when due
+    msgs = discussions.messages(db, d, me=user, after=after or None)
+    last_id = msgs[-1]["id"] if msgs else (after or 0)
+    if not msgs and not after:
+        last_id = 0
+    return JSONResponse({"ok": True, "did": d.id, "status": d.status, "title": d.title, "me": _me(user),
+                         "messages": msgs, "last_id": last_id, "n": len(msgs)})
+
+
+@router.get("/media/{name}")
+def discussion_media(name: str, user: User = Depends(require_user)):
+    """v4.288: a photo a member posted in Telegram or Discord, kept under state/discussion_media/."""
+    p = discussions.media_path(name)
+    if p is None or not p.is_file():
+        return JSONResponse({"ok": False, "error": "no such photo"}, status_code=404)
+    return FileResponse(str(p))
+
+
 @router.post("/new")
 def discussion_new(request: Request, kind: str = Form("topic"), ref: str = Form(""), title: str = Form(...),
                    body: str = Form(""), ch_discord: str = Form(""), ch_telegram: str = Form(""),
@@ -92,9 +130,31 @@ def discussion_new(request: Request, kind: str = Form("topic"), ref: str = Form(
 
 
 @router.post("/{did}/post", response_class=HTMLResponse)
-def discussion_post(did: int, request: Request, body: str = Form(...), user: User = Depends(require_user),
-                    db: Session = Depends(get_db)):
+async def discussion_post(did: int, request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    """A post from the web app. v4.288: a JSON body ``{body, reply_to}`` answers JSON ``{ok, message}`` (the chat
+    window); the form body (``body=``) keeps answering the fragment (HTMX) or a redirect, as before."""
     d = db.get(Discussion, did)
+    ctype = (request.headers.get("content-type") or "").lower()
+    if "application/json" in ctype:
+        try:
+            data = await request.json()
+        except Exception:  # noqa: BLE001
+            return JSONResponse({"ok": False, "error": "bad JSON"}, status_code=400)
+        if d is None:
+            return JSONResponse({"ok": False, "error": "no such discussion"}, status_code=404)
+        if d.status != "open":
+            return JSONResponse({"ok": False, "error": "this discussion is closed"}, status_code=409)
+        try:
+            reply_to = int(data.get("reply_to") or 0) or None
+        except (TypeError, ValueError):
+            reply_to = None
+        c = discussions.post(db, d, str(data.get("body") or ""), user, reply_to=reply_to)
+        if c is None:
+            return JSONResponse({"ok": False, "error": "nothing to send"}, status_code=400)
+        rows = db.query(discussions.Contribution).filter(discussions.Contribution.discussion_id == d.id).all()
+        return JSONResponse({"ok": True, "message": discussions.message_dict(c, my_id=user.id, by_ext=discussions._by_ext(rows))})
+    form = await request.form()
+    body = str(form.get("body") or "")
     if d is not None and d.status == "open":
         discussions.post(db, d, body, user)
     if request.headers.get("HX-Request"):

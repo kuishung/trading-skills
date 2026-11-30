@@ -227,6 +227,46 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-01 - v4.288: Discussions - the chat window in Telegram Web's style, with its functions
+
+The user: *"I need the chat windows function to be exactly like telegram web"*, *"yes telegram-web style windows for
+discussion including its function"*. There is no Telegram plugin for a private group's topics and Telegram Web cannot
+be embedded, so the window is built in TradeHunter on top of the mirroring (v4.275): members without Telegram get the
+same window, and what they type still lands in the Telegram topic and the Discord thread.
+
+- `static/chat.js` (new, `window.THChat`): bubbles - others on the left with an initials avatar coloured from the
+  author over Telegram's palette (the avatar on the last bubble of a run, the name on the first; a run breaks after
+  5 min, at a day change, at the unread line and at the opener), my own on the right, tinted, with a check; a TG / DC
+  pill, "edited" and the local HH:MM in the meta line; the opener marked; day pills (Today / Yesterday / the date);
+  reply quotes that scroll to and flash the replied message (Reply by the hover button, a double-click, a long-press
+  or a tap on the time); photos (320 px, 240 compact; click = full size); the composer (1-6 lines, Enter sends,
+  Shift+Enter a new line, PageUp / PageDown scroll, Esc cancels the reply bar); optimistic sending (a clock, then
+  the server's copy; red "not sent - retry" on failure); live every 4 s (`GET /discussions/<id>/messages?after=`,
+  paused while the tab is hidden), pinned to the bottom or a "↓ n" button; an "Unread messages" line from
+  `th.chat.seen.<id>` (localStorage) and the list scrolled to it; closed = the composer replaced by a note; compact
+  mode under 560 px (the option-setup page, the Curated panel).
+- `_discussion_chat.html`: the window's shell + its boot JSON (`dsc-boot-<id>`), loads `/static/chat.js?v=<version>`
+  once and mounts on every HTMX swap (a registry stops the earlier poller); the composer is a real form, so it works
+  without JS. The 15 s self-poll is gone.
+- `discussions.html`: Telegram Web's two panes - the chat list (avatar, title, time, "Author: text" preview, closed /
+  channel-error tags, an unread dot from `th.chat.seen` vs `data-last-id`, never for my own last message) with the
+  filters and "+ New discussion" in its header; the window on the right under a header bar (title, kind, subject ↗,
+  count, "opened ... by") with the moderator actions in a ⋮ menu; the row's preview, time and order follow the window
+  live. Fills the viewport; stacked under 1024 px.
+- Backend: `GET /discussions/<id>/messages?after=` (JSON, `services/discussions.messages` / `message_dict`:
+  author_key, me, edited, reply {id, author, excerpt}, photo), `POST /discussions/<id>/post` with a JSON body
+  `{body, reply_to}` (a reply from the app is mirrored as a REPLY into Telegram and Discord - `telegram.send_message
+  reply_to=`, `discord.post_thread_message reply_to=`; the form post still answers the fragment),
+  `GET /discussions/media/<name>`. Telegram photos (`telegram.download_file`, the largest size) and Discord image
+  attachments (`discord.fetch_attachment`) are kept under `state/discussion_media/` (never in git) and shown; a
+  Telegram `edited_message` updates the text and stamps `edited_at`. Migration `b7c8d9e0f1a2`: `contributions.media`,
+  `edited_at`. The Discussions page rows carry `last_text / last_author / last_at_iso / last_id / last_me`.
+- Not covered (the Bot API does not stream them): reactions, stickers, voice notes, deletes; an edit made after a
+  message is on screen shows on the next load (the poll fetches only new ids).
+- Tests: `tests/test_discussions.py` (the feed, replies, photos, edits, the media route, the JSON post),
+  `tests/test_discussions_ui.py` (the fragment, the page, the script); `conftest.HEAD` -> `b7c8d9e0f1a2`. The chat
+  window was checked in the browser in both themes. Subagent on Opus (the window).
+
 ### 2026-12-01 - v4.287: Option Finder chart - the earnings E badges on the time axis, as TradingView draws them
 
 The user (a TradingView chart beside it): *"the earning should be in the x axis like the tradingview style"*. v4.286

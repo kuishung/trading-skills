@@ -47,7 +47,7 @@ def fake_chats(db, mod, monkeypatch):
                                     "telegram_bot_token": "tt", "telegram_group_id": "-1001234567890"})
     sent = {"discord_threads": [], "discord_posts": [], "tg": []}
     monkeypatch.setattr(discord, "create_study_thread", lambda name, embed=None, **kw: (sent["discord_threads"].append((name, embed)) or "th1"))
-    monkeypatch.setattr(discord, "post_thread_message", lambda tid, text: (sent["discord_posts"].append((tid, text)) or True))
+    monkeypatch.setattr(discord, "post_thread_message", lambda tid, text, **kw: (sent["discord_posts"].append((tid, text) if not kw.get("reply_to") else (tid, text, kw["reply_to"])) or True))
     monkeypatch.setattr(discord, "fetch_thread_messages", lambda tid, limit=50: [
         {"id": "m1", "author_id": "u1", "author": "Alice", "content": "looks strong", "embed_text": "", "has_attach": False,
          "ts": "2026-01-05 10:00:00", "bot": False, "reply_to": None},
@@ -194,7 +194,9 @@ def test_the_page_the_strip_and_the_health_card(engine, db, mod, user, fake_chat
         assert "CPI week" in html and 'href="/macro#inflation"' in html and "Open in Discord" in html and "Open in Telegram" in html
         assert "opener" in html and "the print" in html
         frag = c.post(f"/discussions/{did}/post", data={"body": "my view"}, headers={"HX-Request": "true"}).text
-        assert "my view" in frag and 'hx-get="/discussions/%d/chat"' % did in frag
+        # v4.288: the fragment is the chat window's shell + its boot JSON (the messages inside), no HTMX self-poll
+        assert "my view" in frag and 'data-did="%d"' % did in frag and 'id="dsc-boot-%d"' % did in frag
+        assert 'hx-get="/discussions/%d/chat"' % did not in frag
         assert "looks strong" in c.get(f"/discussions/{did}/chat").text          # the Discord sync ran on read
         assert c.post(f"/discussions/{did}/close").status_code == 303
         assert "This discussion is closed" in c.get(f"/discussions/{did}/chat").text
@@ -228,3 +230,119 @@ def test_the_study_chat_reads_through_the_discussion(engine, db, mod, fake_chats
         assert db.query(models.Comment).count() == 0                            # mirrored, not a legacy comment
     finally:
         app.dependency_overrides.clear()
+
+
+# ───────────────────────── v4.288: the chat window's backend ─────────────────────────
+
+def test_messages_api_replies_photos_and_edits(db, engine, mod, fake_chats, monkeypatch, tmp_path):  # noqa: F811
+    """v4.288 (user: "telegram-web style windows for discussion including its function"): the JSON feed with
+    ``after``, an app reply mirrored as a reply into the chats, a Telegram photo kept as a file and served, a
+    Telegram edit applied, the chat list's preview."""
+    from app.routes import discussions as droutes
+
+    monkeypatch.setattr(discussions, "MEDIA_DIR", tmp_path / "media")
+    d = discussions.open_discussion(db, kind="topic", ref=None, title="Chat test", body="Opening words", user=mod,
+                                    channels=("discord", "telegram"))
+    # a Telegram message with a photo, then a reply to it from Telegram, then an edit of the first
+    monkeypatch.setattr(telegram, "download_file", lambda fid, **kw: b"\xff\xd8jpegbytes" if fid == "big" else None)
+    import time as _time
+    now_ts = int(_time.time())
+    opener = db.query(models.Contribution).filter_by(discussion_id=d.id, is_opener=True).one()
+    opener.posted_at = opener.posted_at - __import__("datetime").timedelta(minutes=10)   # the opener first, then
+    db.commit()                                                                           # Telegram, then the app post
+    upd = {"update_id": 1, "message": {"message_id": 501, "message_thread_id": "55", "date": now_ts - 120,
+                                       "chat": {"id": -1001234567890, "type": "supergroup", "title": "TH"},
+                                       "from": {"id": 7, "first_name": "Bob"}, "caption": "my chart",
+                                       "photo": [{"file_id": "small", "file_size": 100, "width": 90}, {"file_id": "big", "file_size": 9000, "width": 800}]}}
+    assert discussions.route_telegram_update(db, upd)["stored"] is True
+    c_photo = db.query(models.Contribution).filter_by(channel="telegram", external_id="501").one()
+    assert c_photo.media and (tmp_path / "media" / c_photo.media).read_bytes().startswith(b"\xff\xd8") and c_photo.text == "my chart"
+    upd2 = {"update_id": 2, "message": {"message_id": 502, "message_thread_id": "55", "date": now_ts - 60,
+                                        "chat": {"id": -1001234567890, "type": "supergroup"}, "from": {"id": 8, "first_name": "Ann"},
+                                        "text": "nice one", "reply_to_message": {"message_id": 501}}}
+    assert discussions.route_telegram_update(db, upd2)["stored"] is True
+    upd3 = {"update_id": 3, "edited_message": {"message_id": 501, "message_thread_id": "55", "edit_date": now_ts - 30,
+                                               "chat": {"id": -1001234567890, "type": "supergroup"}, "from": {"id": 7, "first_name": "Bob"},
+                                               "caption": "my chart (edited)"}}
+    out = discussions.route_telegram_update(db, upd3)
+    assert out["edited"] is True and out["stored"] is False
+    db.expire_all()
+    c_photo = db.get(models.Contribution, c_photo.id)
+    assert c_photo.text == "my chart (edited)" and c_photo.edited_at is not None
+    # the feed
+    msgs = discussions.messages(db, d, me=mod)
+    assert [m["source"] for m in msgs] == ["web", "telegram", "telegram"] and msgs[0]["is_opener"]
+    ph = next(m for m in msgs if m["id"] == c_photo.id)
+    assert ph["photo"] == "/discussions/media/" + c_photo.media and ph["edited"] is True and ph["author_key"] == "telegram:7"
+    rep = msgs[-1]
+    assert rep["reply"] == {"id": c_photo.id, "author": "Bob", "excerpt": "my chart (edited)"} and rep["me"] is False
+    assert set(msgs[0]) >= {"id", "author", "author_key", "me", "text", "ts_iso", "channel", "source", "is_opener", "edited", "reply", "photo"}
+    assert [m["id"] for m in discussions.messages(db, d, me=mod, after=c_photo.id)] == [rep["id"]]
+    # an app reply to the Telegram photo: mirrored as a REPLY (Telegram's message id; Discord: none, it was never there)
+    c = discussions.post(db, d, "agreed", mod, reply_to=c_photo.id)
+    assert c.reply_to_external_id == "501"
+    tg_last = [x for x in fake_chats["tg"] if x[0] == "sendMessage"][-1][1]
+    assert tg_last.get("reply_to_message_id") == "501"
+    assert fake_chats["discord_posts"][-1] == ("th1", "Mod: agreed")
+    me_msg = discussions.messages(db, d, me=mod)[-1]
+    assert me_msg["me"] is True and me_msg["reply"]["id"] == c_photo.id and me_msg["author_key"] == "u%d" % mod.id
+    # the chat list's preview
+    assert discussions.last_message(db, d).id == c.id
+    # over HTTP
+    cl = _client(engine, mod.id)
+    try:
+        r = cl.get(f"/discussions/{d.id}/messages")
+        assert r.status_code == 200
+        j = r.json()
+        assert j["ok"] and j["did"] == d.id and j["status"] == "open" and j["title"] == "Chat test" and j["me"]["id"] == mod.id
+        assert j["n"] == 4 and j["last_id"] == c.id and j["messages"][-1]["text"] == "agreed"
+        j2 = cl.get(f"/discussions/{d.id}/messages", params={"after": c_photo.id}).json()
+        assert [m["id"] for m in j2["messages"]] == [rep["id"], c.id] and j2["last_id"] == c.id
+        j3 = cl.get(f"/discussions/{d.id}/messages", params={"after": c.id}).json()
+        assert j3["n"] == 0 and j3["last_id"] == c.id
+        assert cl.get("/discussions/999999/messages").status_code == 404
+        # a JSON post with a reply
+        r = cl.post(f"/discussions/{d.id}/post", json={"body": "from the window", "reply_to": rep["id"]})
+        assert r.status_code == 200 and r.json()["ok"]
+        m = r.json()["message"]
+        assert m["text"] == "from the window" and m["me"] is True and m["reply"]["id"] == rep["id"] and m["source"] == "web"
+        assert cl.post(f"/discussions/{d.id}/post", json={"body": "   "}).status_code == 400
+        assert cl.post(f"/discussions/{d.id}/post", content=b"{bad", headers={"Content-Type": "application/json"}).status_code == 400
+        # the photo is served to a member; a name that is not ours is refused
+        r = cl.get("/discussions/media/" + c_photo.media)
+        assert r.status_code == 200 and r.content.startswith(b"\xff\xd8")
+        assert cl.get("/discussions/media/..%2F..%2Fsecret.jpg").status_code in (404, 422)
+        assert cl.get("/discussions/media/nope.jpg").status_code == 404
+        # the form post still answers the fragment
+        r = cl.post(f"/discussions/{d.id}/post", data={"body": "old style"}, headers={"HX-Request": "true"})
+        assert r.status_code == 200 and "old style" in r.text
+        # closed: the JSON post is refused
+        discussions.close(db, d)
+        assert cl.post(f"/discussions/{d.id}/post", json={"body": "late"}).status_code == 409
+        assert cl.get(f"/discussions/{d.id}/messages").json()["status"] == "closed"
+        # the Discussions page carries the chat list's preview
+        r = cl.get("/discussions", params={"status": "all"})
+        assert r.status_code == 200
+    finally:
+        cl.app.dependency_overrides.clear()
+    assert discussions.media_path("tg_1_2.jpg") is not None and discussions.media_path("../x.jpg") is None
+    assert discussions.media_url(None) is None and discussions.media_url("bad name") is None
+    assert droutes._me(mod) == {"id": mod.id, "name": discussions._name(mod)}
+
+
+def test_discord_sync_keeps_an_image_attachment(db, mod, fake_chats, monkeypatch, tmp_path):  # noqa: F811
+    monkeypatch.setattr(discussions, "MEDIA_DIR", tmp_path / "media")
+    monkeypatch.setattr(discord, "fetch_attachment", lambda url, **kw: b"\x89PNGbytes" if "cdn" in url else None)
+    monkeypatch.setattr(discord, "fetch_thread_messages", lambda tid, limit=50: [
+        {"id": "m9", "author_id": "u9", "author": "Cy", "content": "", "embed_text": "", "has_attach": True, "bot": False,
+         "attachments": [{"url": "https://cdn.discordapp.com/a.png", "content_type": "image/png", "filename": "a.png"}],
+         "ts": "2026-12-01 06:00:00", "reply_to": None},
+        {"id": "m10", "author_id": "u9", "author": "Cy", "content": "see above", "embed_text": "", "has_attach": False, "bot": False,
+         "attachments": [], "ts": "2026-12-01 06:01:00", "reply_to": "m9"}])
+    d = discussions.open_discussion(db, kind="topic", ref=None, title="Pics", body="x", user=mod, channels=("discord",))
+    assert discussions.sync_discord(db, d) == 2
+    c = db.query(models.Contribution).filter_by(channel="discord", external_id="m9").one()
+    assert c.media and c.media.endswith(".png") and c.text == "(photo)" and (tmp_path / "media" / c.media).read_bytes().startswith(b"\x89PNG")
+    msgs = discussions.messages(db, d, me=mod)
+    assert msgs[-1]["reply"]["id"] == c.id and msgs[-2]["photo"].endswith(c.media)
+    assert discussions.sync_discord(db, d) == 0                                     # a second read stores nothing again

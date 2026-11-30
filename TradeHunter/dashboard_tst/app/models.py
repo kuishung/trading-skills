@@ -290,6 +290,8 @@ class Contribution(Base):
     reply_to_external_id = Column(String(60), nullable=True)
     is_opener = Column(Boolean, nullable=False, default=False)
     mirrored = Column(JSON, nullable=True)                         # an app post's ids in each chat
+    media = Column(String(200), nullable=True)                     # v4.288: a photo kept under state/discussion_media/
+    edited_at = Column(DateTime, nullable=True)                    # v4.288: edited in Telegram
 
     discussion = relationship("Discussion", back_populates="contributions")
     user = relationship("User")

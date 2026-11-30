@@ -22,6 +22,8 @@ from __future__ import annotations
 import datetime as _dt
 import html as _html
 import logging
+import re as _re
+from pathlib import Path
 
 from sqlalchemy.orm import Session
 
@@ -36,6 +38,34 @@ KIND_LABELS = {"setup": "Study", "curated": "Curated setup", "macro": "Macro", "
 CHANNELS = ("discord", "telegram")
 SYNC_WINDOW_DAYS = 30          # discussions active within this many days are re-read by the sync
 MAX_TEXT = 4000
+
+
+MEDIA_DIR = Path(__file__).resolve().parents[2] / "state" / "discussion_media"   # v4.288: photos, never in git
+MEDIA_EXT = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif"}
+
+
+def media_path(name: str) -> Path | None:
+    """The file of a stored photo (``Contribution.media``), None for a name that is not one of ours."""
+    if not name or not _re.fullmatch(r"[a-z0-9_]+\.(jpg|png|webp|gif)", name):
+        return None
+    return MEDIA_DIR / name
+
+
+def media_url(name: str | None) -> str | None:
+    return f"/discussions/media/{name}" if name and media_path(name) else None
+
+
+def _save_media(data: bytes | None, ext: str, key: str) -> str | None:
+    """Keep a photo as ``<key>.<ext>`` under MEDIA_DIR; the name, or None (nothing / cannot write)."""
+    if not data or ext not in ("jpg", "png", "webp", "gif"):
+        return None
+    name = "%s.%s" % (_re.sub(r"[^a-z0-9_]", "_", str(key).lower())[:80], ext)
+    try:
+        MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+        (MEDIA_DIR / name).write_bytes(data)
+    except OSError:
+        return None
+    return name
 
 
 def _utcnow() -> _dt.datetime:
@@ -189,14 +219,21 @@ def reopen(db: Session, d: Discussion) -> None:
 
 # ─────────────────────────────────────── posting ───────────────────────────────────────
 
-def post(db: Session, d: Discussion, text: str, user: User | None) -> Contribution | None:
-    """An app post: stored, then mirrored as "Name: text" into every chat the discussion has."""
+def post(db: Session, d: Discussion, text: str, user: User | None, *, reply_to: int | None = None) -> Contribution | None:
+    """An app post: stored, then mirrored as "Name: text" into every chat the discussion has. v4.288:
+    ``reply_to`` = the id of a stored contribution the post answers - kept as the reply link and mirrored
+    as a REPLY in the chat that message lives in (or was mirrored into)."""
     text = (text or "").strip()[:MAX_TEXT]
     if not text:
         return None
     by = _name(user)
+    ref = None
+    if reply_to:
+        ref = db.get(Contribution, int(reply_to))
+        if ref is not None and ref.discussion_id != d.id:
+            ref = None
     c = Contribution(discussion_id=d.id, channel="app", author_name=by, user_id=getattr(user, "id", None),
-                     text=text, posted_at=_utcnow(), mirrored={})
+                     text=text, posted_at=_utcnow(), mirrored={}, reply_to_external_id=(ref.external_id if ref else None))
     db.add(c)
     db.flush()
     c.external_id = f"app:{c.id}"
@@ -204,12 +241,14 @@ def post(db: Session, d: Discussion, text: str, user: User | None) -> Contributi
     line = f"{by}: {text}"
     if d.discord_thread_id and discord.bot_configured():
         try:
-            mirrored["discord"] = bool(discord.post_thread_message(d.discord_thread_id, line[:1900]))
+            mirrored["discord"] = bool(discord.post_thread_message(d.discord_thread_id, line[:1900],
+                                                                   reply_to=_chat_id_of(ref, "discord")))
         except Exception as exc:  # noqa: BLE001
             mirrored["discord"] = f"error: {exc}"[:200]
     if d.telegram_chat_id and d.telegram_topic_id and telegram.configured():
         try:
-            m = telegram.send_message(_html.escape(line), chat_id=d.telegram_chat_id, thread_id=d.telegram_topic_id)
+            m = telegram.send_message(_html.escape(line), chat_id=d.telegram_chat_id, thread_id=d.telegram_topic_id,
+                                      reply_to=_chat_id_of(ref, "telegram"))
             mirrored["telegram"] = str(m.get("message_id") or True)
         except telegram.TelegramError as exc:
             mirrored["telegram"] = f"error: {exc}"[:200]
@@ -222,17 +261,58 @@ def post(db: Session, d: Discussion, text: str, user: User | None) -> Contributi
 
 # ─────────────────────────────────────── reading ───────────────────────────────────────
 
-def messages(db: Session, d: Discussion, *, me: User | None = None) -> list[dict]:
-    """Every contribution, oldest first, shaped for a chat strip."""
-    out = []
-    my_id = getattr(me, "id", None)
-    for c in db.query(Contribution).filter(Contribution.discussion_id == d.id).order_by(Contribution.posted_at, Contribution.id).all():
-        ts = c.posted_at.strftime("%Y-%m-%d %H:%M:%S") if c.posted_at else ""
-        out.append({"id": c.id, "author": c.author_name or "member", "text": c.text, "ts": ts,
-                    "ts_iso": (ts.replace(" ", "T") + "Z") if ts else "", "channel": c.channel,
-                    "source": "web" if c.channel == "app" else c.channel,
-                    "me": bool(my_id and c.user_id == my_id), "is_opener": bool(c.is_opener)})
+def _chat_id_of(c: Contribution | None, chat: str) -> str | None:
+    """The id a stored contribution has IN ``chat`` (its own id there, or the id our mirror got), for a reply."""
+    if c is None:
+        return None
+    if c.channel == chat and c.external_id:
+        return c.external_id
+    m = c.mirrored if isinstance(c.mirrored, dict) else {}
+    v = m.get(chat)
+    return str(v) if v and not isinstance(v, bool) and not str(v).startswith("error") else None
+
+
+def message_dict(c: Contribution, *, my_id: int | None, by_ext: dict | None = None) -> dict:
+    """v4.288: one contribution as the chat window reads it (``routes/discussions.py`` messages API)."""
+    ts = c.posted_at.strftime("%Y-%m-%d %H:%M:%S") if c.posted_at else ""
+    reply = None
+    if c.reply_to_external_id and by_ext:
+        r = by_ext.get((c.channel, c.reply_to_external_id)) or by_ext.get(("any", c.reply_to_external_id))
+        if r is not None:
+            reply = {"id": r.id, "author": r.author_name or "member", "excerpt": (r.text or "")[:120]}
+    return {"id": c.id, "author": c.author_name or "member",
+            "author_key": (f"u{c.user_id}" if c.user_id else f"{c.channel}:{c.author_external_id or c.author_name or ''}"),
+            "text": c.text, "ts": ts, "ts_iso": (ts.replace(" ", "T") + "Z") if ts else "", "channel": c.channel,
+            "source": "web" if c.channel == "app" else c.channel,
+            "me": bool(my_id and c.user_id == my_id), "is_opener": bool(c.is_opener),
+            "edited": bool(c.edited_at), "reply": reply, "photo": media_url(c.media)}
+
+
+def _by_ext(rows: list) -> dict:
+    out = {}
+    for c in rows:
+        if c.external_id:
+            out[(c.channel, c.external_id)] = c
+            out[("any", c.external_id)] = c
+        m = c.mirrored if isinstance(c.mirrored, dict) else {}
+        for chat, v in m.items():                      # a chat reply to OUR mirrored copy points at the app post
+            if v and not isinstance(v, bool) and not str(v).startswith("error"):
+                out[(chat, str(v))] = c
     return out
+
+
+def messages(db: Session, d: Discussion, *, me: User | None = None, after: int | None = None) -> list[dict]:
+    """Every contribution, oldest first, shaped for the chat window (``after`` = only ids past it)."""
+    my_id = getattr(me, "id", None)
+    rows = db.query(Contribution).filter(Contribution.discussion_id == d.id).order_by(Contribution.posted_at, Contribution.id).all()
+    by_ext = _by_ext(rows)
+    return [message_dict(c, my_id=my_id, by_ext=by_ext) for c in rows if not after or c.id > int(after)]
+
+
+def last_message(db: Session, d: Discussion) -> Contribution | None:
+    """The newest contribution (the Discussions page's chat list preview)."""
+    return (db.query(Contribution).filter(Contribution.discussion_id == d.id)
+            .order_by(Contribution.posted_at.desc(), Contribution.id.desc()).first())
 
 
 def recent_for_sync(db: Session, *, days: int = SYNC_WINDOW_DAYS) -> list[Discussion]:
@@ -273,7 +353,7 @@ def _relay(d: Discussion, c: Contribution) -> dict:
 
 
 def _store(db: Session, d: Discussion, *, channel: str, external_id: str, author_id: str | None, author_name: str,
-           text: str, posted_at: _dt.datetime, reply_to: str | None) -> bool:
+           text: str, posted_at: _dt.datetime, reply_to: str | None, media: str | None = None) -> bool:
     """Upsert one chat message; True when it was new. With the relay on, a new reply is copied into the other chat."""
     if not external_id:
         return False
@@ -283,7 +363,7 @@ def _store(db: Session, d: Discussion, *, channel: str, external_id: str, author
         return False
     c = Contribution(discussion_id=d.id, channel=channel, external_id=external_id, author_external_id=author_id,
                      author_name=(author_name or "member")[:120], text=(text or "")[:MAX_TEXT] or "(no text)",
-                     posted_at=posted_at, reply_to_external_id=reply_to)
+                     posted_at=posted_at, reply_to_external_id=reply_to, media=media)
     db.add(c)
     d.n_contributions = (d.n_contributions or 0) + 1
     if d.last_activity_at is None or posted_at > d.last_activity_at:
@@ -310,19 +390,59 @@ def sync_discord(db: Session, d: Discussion) -> int:
             when = _dt.datetime.strptime(m.get("ts") or "", "%Y-%m-%d %H:%M:%S")
         except ValueError:
             when = _utcnow()
+        media = None
+        if m.get("id") and not db.query(Contribution.id).filter(Contribution.discussion_id == d.id, Contribution.channel == "discord",
+                                                                 Contribution.external_id == str(m["id"])).first():
+            for at in m.get("attachments") or []:      # v4.288: the first image attachment is kept as the photo
+                ext = MEDIA_EXT.get(str(at.get("content_type") or "").split(";")[0].strip().lower())
+                if ext:
+                    media = _save_media(discord.fetch_attachment(at["url"]), ext, "dc_%s" % m["id"])
+                    if media and text == "(attachment)":
+                        text = ""
+                    break
         if _store(db, d, channel="discord", external_id=m.get("id") or "", author_id=m.get("author_id"),
-                  author_name=m.get("author") or "member", text=text, posted_at=when, reply_to=m.get("reply_to")):
+                  author_name=m.get("author") or "member", text=text or ("(photo)" if media else ""), posted_at=when,
+                  reply_to=m.get("reply_to"), media=media):
             n += 1
     d.last_synced_at = _utcnow()
     db.commit()
     return n
 
 
+def _apply_edit(db: Session, msg: dict) -> bool:
+    """v4.288: a Telegram ``edited_message`` - the stored contribution's text follows, ``edited_at`` is stamped.
+    True when a stored message changed."""
+    chat = msg.get("chat") or {}
+    thread_id = msg.get("message_thread_id")
+    mid = str(msg.get("message_id") or "")
+    if not (thread_id and mid):
+        return False
+    d = (db.query(Discussion).filter(Discussion.telegram_chat_id == str(chat.get("id")),
+                                     Discussion.telegram_topic_id == str(thread_id)).order_by(Discussion.id.desc()).first())
+    if d is None:
+        return False
+    c = db.query(Contribution).filter(Contribution.discussion_id == d.id, Contribution.channel == "telegram",
+                                      Contribution.external_id == mid).first()
+    if c is None:
+        return False
+    text = (msg.get("text") or msg.get("caption") or "").strip()[:MAX_TEXT]
+    if not text or text == c.text:
+        return False
+    c.text = text
+    c.edited_at = _dt.datetime.utcfromtimestamp(int(msg.get("edit_date") or 0)) if msg.get("edit_date") else _utcnow()
+    db.commit()
+    return True
+
+
 def route_telegram_update(db: Session, upd: dict) -> dict:
     """One update from ``getUpdates``. Returns ``{"stored": bool, "chat": {...} | None, "start": bool}`` -
     ``chat`` is any group the bot saw (for the Integration card's "groups the bot has seen"), ``start`` a
     ``/start`` in a private chat that was answered with the chat id (the link-up handshake's first half)."""
-    out = {"stored": False, "chat": None, "start": False}
+    out = {"stored": False, "chat": None, "start": False, "edited": False}
+    edited = upd.get("edited_message")
+    if edited and not upd.get("message"):               # v4.288: a message edited in Telegram
+        out["edited"] = _apply_edit(db, edited)
+        return out
     msg = upd.get("message") or upd.get("channel_post")
     if not msg and upd.get("my_chat_member"):
         chat = (upd["my_chat_member"].get("chat") or {})
@@ -350,8 +470,16 @@ def route_telegram_update(db: Session, upd: dict) -> dict:
                                      Discussion.telegram_topic_id == str(thread_id)).order_by(Discussion.id.desc()).first())
     if d is None:
         return out
+    media = None
+    photos = msg.get("photo") or []                     # v4.288: the largest size of a photo is kept and shown
+    if photos and msg.get("message_id"):
+        mid = str(msg["message_id"])
+        if not db.query(Contribution.id).filter(Contribution.discussion_id == d.id, Contribution.channel == "telegram",
+                                                 Contribution.external_id == mid).first():
+            best = max(photos, key=lambda p: int(p.get("file_size") or 0) or int(p.get("width") or 0))
+            media = _save_media(telegram.download_file(best.get("file_id") or ""), "jpg", "tg_%s_%s" % (chat.get("id"), mid))
     if not text:
-        text = "(attachment)" if any(k in msg for k in ("photo", "document", "video", "voice", "sticker", "audio")) else ""
+        text = "(photo)" if media else ("(attachment)" if any(k in msg for k in ("photo", "document", "video", "voice", "sticker", "audio")) else "")
     if not text:
         return out                                      # a service message (topic created, member joined)
     name = " ".join(x for x in (frm.get("first_name"), frm.get("last_name")) if x) or frm.get("username") or "member"
@@ -360,7 +488,7 @@ def route_telegram_update(db: Session, upd: dict) -> dict:
     when = _dt.datetime.utcfromtimestamp(int(msg.get("date") or 0)) if msg.get("date") else _utcnow()
     out["stored"] = _store(db, d, channel="telegram", external_id=str(msg.get("message_id") or ""),
                            author_id=str(frm.get("id") or "") or None, author_name=name, text=text, posted_at=when,
-                           reply_to=reply)
+                           reply_to=reply, media=media)
     d.last_synced_at = _utcnow()
     db.commit()
     return out

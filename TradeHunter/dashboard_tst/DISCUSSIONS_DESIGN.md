@@ -119,3 +119,13 @@ as an **administrator** with **Manage Topics** (as an admin it also sees every m
 only commands). Then Settings → Integration → "Telegram group id": pick it from "groups the bot has seen" (send
 any message in the group after adding the bot) or type the `-100…` id. Topic links are `https://t.me/c/<group id
 without -100>/<topic id>`, which open for members of the group.
+
+## 9. The chat window (v4.288, 2026-12-01)
+
+The user: *"I need the chat windows function to be exactly like telegram web ... including its function"*. The
+window is TradeHunter's own (`app/static/chat.js`, mounted by `_discussion_chat.html` wherever a discussion is shown):
+Telegram Web's bubbles, avatars, day pills, reply quotes, photos, composer (Enter sends), unread line, live updates
+every 4 s over `GET /discussions/<id>/messages?after=`, and the Discussions page as Telegram Web's two panes. The
+mirroring of §3 is unchanged underneath; a reply typed in the window is mirrored as a reply into both chats; photos
+from Telegram / Discord are kept under `state/discussion_media/`; a Telegram edit updates the stored text. The Bot
+API gives no reactions, stickers, voice notes or deletes, so those stay in Telegram.

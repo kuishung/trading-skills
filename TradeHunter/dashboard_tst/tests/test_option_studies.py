@@ -119,7 +119,7 @@ def test_share_endpoint_page_and_panel(db, engine, mod, fake_images, snap_dir): 
         body = r.text
         assert "NVDA 200 call Dec 18, 2026" in body and f"/setups/option/{sid}/snapshot.png" in body
         assert "Momentum call into the December opex" in body and "Reward / risk working" in body
-        assert 'id="dscbox"' in body and f"/discussions/{out['discussion_id']}/post" in body
+        assert 'id="dscbox"' in body and f'data-did="{out["discussion_id"]}"' in body   # v4.288: the chat window's shell
         assert "https://t.me/c/1234567890/55" in body
         r = c.get(f"/setups/option/{sid}/snapshot.png")
         assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content == PNG

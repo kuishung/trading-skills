@@ -198,6 +198,25 @@ def send_photo(image: bytes, *, chat_id: str, caption_html: str = "", thread_id:
     return out.get("result") or {}
 
 
+def download_file(file_id: str, *, max_bytes: int = 8 * 1024 * 1024) -> bytes | None:
+    """v4.288: the bytes of a file a member posted (``getFile`` then the file URL); None when it cannot be
+    read or is over ``max_bytes``. Never raises."""
+    token, _ = creds()
+    if not (token and file_id):
+        return None
+    try:
+        info = _api("getFile", {"file_id": file_id})
+        path = ((info.get("result") or {}).get("file_path") or "").strip()
+        if not path:
+            return None
+        req = urllib.request.Request(f"{API}/file/bot{token}/{path}", headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=TIMEOUT * 2) as resp:
+            data = resp.read(max_bytes + 1)
+        return data if data and len(data) <= max_bytes else None
+    except Exception:  # noqa: BLE001 - a photo is a decoration of the chat, never a reason to stop the sync
+        return None
+
+
 def create_forum_topic(chat_id: str, name: str) -> str:
     """Open a topic named ``name`` in a group with Topics switched on; the bot must be an
     administrator with Manage Topics. Returns the topic's ``message_thread_id`` (a string);

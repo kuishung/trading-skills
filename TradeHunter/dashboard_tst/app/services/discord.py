@@ -115,16 +115,19 @@ def create_study_thread(name: str, embed: dict | None = None, image: bytes | Non
         return None
 
 
-def post_thread_message(thread_id: str, content: str) -> bool:
+def post_thread_message(thread_id: str, content: str, reply_to: str | None = None) -> bool:
     """Post a plain message into a thread (the bot speaks on a member's behalf,
     so web chat mirrors into Discord). Returns True on a 2xx. Needs Send Messages
-    in Threads. Soft-fail."""
+    in Threads. Soft-fail. v4.288: ``reply_to`` = a message id the post answers (a Discord reply)."""
     if not (bot_configured() and thread_id and content):
         return False
     try:
+        body: dict = {"content": content[:2000]}
+        if reply_to:
+            body["message_reference"] = {"message_id": str(reply_to), "fail_if_not_exists": False}
         r = httpx.post(
             f"{_API}/channels/{thread_id}/messages",
-            headers=_bot_headers(), json={"content": content[:2000]}, timeout=8.0,
+            headers=_bot_headers(), json=body, timeout=8.0,
         )
         if r.status_code // 100 == 2:
             return True
@@ -133,6 +136,20 @@ def post_thread_message(thread_id: str, content: str) -> bool:
     except Exception as e:  # noqa: BLE001 — soft-fail
         log.warning("discord post-message error: %s", e)
         return False
+
+
+def fetch_attachment(url: str, *, max_bytes: int = 8 * 1024 * 1024) -> bytes | None:
+    """v4.288: the bytes of a message attachment (the CDN URL the read gave); None when it cannot be read
+    or is over ``max_bytes``. Never raises."""
+    if not url:
+        return None
+    try:
+        r = httpx.get(url, timeout=15.0, follow_redirects=True)
+        if r.status_code // 100 != 2 or len(r.content) > max_bytes:
+            return None
+        return r.content
+    except Exception:  # noqa: BLE001 - soft-fail
+        return None
 
 
 def fetch_thread_messages(thread_id: str, limit: int = 50) -> list[dict] | None:
@@ -170,6 +187,9 @@ def fetch_thread_messages(thread_id: str, limit: int = 50) -> list[dict] | None:
                 "content": m.get("content") or "",
                 "embed_text": "\n".join(p for p in parts if p),
                 "has_attach": bool(m.get("attachments")),
+                # v4.288: the attachments themselves (a photo is shown in the chat window)
+                "attachments": [{"url": at.get("url"), "content_type": at.get("content_type") or "", "filename": at.get("filename") or ""}
+                                for at in (m.get("attachments") or []) if at.get("url")],
                 "ts": (m.get("timestamp") or "")[:19].replace("T", " "),
                 "bot": bool(a.get("bot")),
             })

@@ -927,6 +927,12 @@ platform**. Full blueprint: `dashboard_tst/DESIGN.md`; deploy runbook:
   (Discord embed image, Telegram photo + caption) with a link to `/setups/option/<id>` (`OptionStudy` table,
   `services/option_studies.py`, `routes/option_studies.py`; snapshots in `dashboard_tst/state/snapshots/`, not in
   git). The Curated page has an Option setups panel (`/setups/panel`) with the picked setup's discussion strip.
+  **v4.288 (2026-12-01): the chat window is Telegram Web's** (user: *"exactly like telegram web ... including its
+  function"*): `static/chat.js` + `_discussion_chat.html` (bubbles, avatars, day pills, reply quotes, photos, Enter
+  sends, unread line, live every 4 s over `GET /discussions/<id>/messages?after=`), `/discussions` as two panes;
+  replies from the window mirror as replies; Telegram photos / edits and Discord images are kept
+  (`state/discussion_media/`, migration `b7c8d9e0f1a2`). No Telegram plugin exists for a private group's topics and
+  Telegram Web cannot be embedded - do not look for one again. DISCUSSIONS_DESIGN.md §9.
 - **Pages:** `/matp` (approved-user landing, "under construction" board),
   `/studies`, `/finviz` (moderator-curated saved-filter list — no scan
   here), `/feedback`, `/admin`. **Settings (v4.193, 2026-10-21): a GEAR icon beside the

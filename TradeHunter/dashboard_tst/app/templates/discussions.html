@@ -3,72 +3,88 @@
 {% block main_class %}flex-1 w-full px-4 py-4 overflow-hidden{% endblock %}
 
 {% block content %}
-{# v4.275 (DISCUSSIONS_DESIGN.md): every discussion on the left (filter by kind / status; moderators open one by
-   hand), the picked one on the right as a chat strip - Discord, Telegram and app contributions merged, a composer
-   that mirrors into the chats. Which subjects open a discussion automatically is left to decide (design §6). #}
+{# v4.275 (DISCUSSIONS_DESIGN.md) / v4.288: Telegram Web's two panes - the chat list on the left (avatar, title, the last
+   message, its time, an unread dot from th.chat.seen.<id>), the picked discussion's chat window on the right
+   (_discussion_chat.html + /static/chat.js: live, replies, photos, Enter to send). Which subjects open a
+   discussion automatically is left to decide (design §6). #}
+{% set PAL = ['#e17076', '#7bc862', '#e5ca77', '#65aadd', '#a695e7', '#ee7aae', '#6ec9cb', '#faa774'] %}
+<style>
+  .dsl-row.dsl-sel { background:rgba(51,144,236,.16); }
+  html.light .dsl-row.dsl-sel { background:rgba(51,144,236,.12); }
+  .dsl-av { width:46px; height:46px; border-radius:50%; color:#fff; font-weight:600; display:flex; align-items:center; justify-content:center; flex:none; font-size:15px; }
+  .dsl-dot { width:10px; height:10px; border-radius:50%; background:#3390ec; display:none; }
+  .dsl-row.dsl-unread .dsl-dot { display:inline-block; }
+  .dsl-row.dsl-unread .dsl-prev { color:inherit; }
+  .dsh-av { width:38px; height:38px; border-radius:50%; color:#fff; font-weight:600; display:flex; align-items:center; justify-content:center; flex:none; font-size:14px; }
+  .dsh-menu[open] > summary { color:inherit; }
+</style>
 <div class="flex flex-col h-[calc(100vh-6rem)] min-h-0">
-  <div class="flex items-baseline gap-3 mb-3 shrink-0 flex-wrap">
-    <h1 class="text-xl font-semibold text-slate-100">Discussions</h1>
-    <span class="text-sm text-slate-500">a thread per subject on Discord and Telegram &middot; what members write there is read back here</span>
-    <span class="ml-auto flex items-center gap-2 text-[11px]">
-      <span class="px-2 py-0.5 rounded border {% if discord_ready %}border-indigo-500/50 text-indigo-300{% else %}border-slate-700 text-slate-500{% endif %}" title="{{ 'the Discord bot and channel are set' if discord_ready else 'no Discord bot token / channel id saved (Settings → Integration)' }}">Discord {{ 'ready' if discord_ready else 'not set' }}</span>
-      <span class="px-2 py-0.5 rounded border {% if telegram_ready %}border-sky-500/50 text-sky-300{% else %}border-slate-700 text-slate-500{% endif %}" title="{{ 'the Telegram bot and group are set' if telegram_ready else ('no Telegram group id saved - Settings → Integration' if telegram_token else 'no Telegram bot token saved (Settings → Integration)') }}">Telegram {{ 'ready' if telegram_ready else 'not set' }}</span>
-      {# v4.278: the admin's relay switch (Settings → Integration → Discussions) #}
-      <span class="px-2 py-0.5 rounded border {% if relay_on %}border-emerald-500/50 text-emerald-300{% else %}border-slate-700 text-slate-500{% endif %}" title="{{ 'a reply in one chat is also posted into the other' if relay_on else 'replies stay in the chat they were written in (an admin can switch the relay on under Settings → Integration)' }}">Relay {{ 'on' if relay_on else 'off' }}</span>
-    </span>
-  </div>
-
-  <div class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[22rem_1fr] gap-4">
-    {# ── left: the list ── #}
-    <section class="rounded-xl border border-slate-800 bg-slate-900/40 flex flex-col min-h-0 overflow-hidden">
-      <form method="get" action="/discussions" class="px-3 py-2 border-b border-slate-800 flex items-center gap-2 text-[12px]">
-        <select name="kind" class="bg-slate-950/40 border border-slate-700 rounded px-2 py-1 text-[12px] text-slate-200" onchange="this.form.submit()">
-          <option value="">All kinds</option>
-          {% for k, lbl in kinds %}<option value="{{ k }}" {% if k == kind %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
-        </select>
-        <select name="status" class="bg-slate-950/40 border border-slate-700 rounded px-2 py-1 text-[12px] text-slate-200" onchange="this.form.submit()">
-          {% for s in statuses %}<option value="{{ s }}" {% if s == status %}selected{% endif %}>{{ s|capitalize }}</option>{% endfor %}
-        </select>
-        <span class="ml-auto text-slate-500 tabular-nums">{{ rows|length }}</span>
-      </form>
-      {% if user.can_moderate %}
-      <details class="border-b border-slate-800 text-[12px]" {% if not rows %}open{% endif %}>
-        <summary class="px-3 py-2 cursor-pointer text-emerald-300 hover:text-emerald-200">New discussion</summary>
-        <form method="post" action="/discussions/new" class="px-3 pb-3 space-y-2">
-          <div class="flex gap-2">
-            <select name="kind" class="bg-slate-950/40 border border-slate-700 rounded px-2 py-1 text-[12px] text-slate-200">
-              {% for k, lbl in kinds %}<option value="{{ k }}" {% if k == 'topic' %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
-            </select>
-            <input name="ref" placeholder="ref (study id, ticker, macro key)" class="flex-1 min-w-0 bg-slate-950/40 border border-slate-700 rounded px-2 py-1 text-[12px] text-slate-200">
-          </div>
-          <input name="title" required maxlength="200" placeholder="Title - becomes the thread's name" class="w-full bg-slate-950/40 border border-slate-700 rounded px-2 py-1 text-[12px] text-slate-200">
-          <textarea name="body" rows="3" placeholder="The opener: what to discuss" class="w-full bg-slate-950/40 border border-slate-700 rounded px-2 py-1 text-[12px] text-slate-200"></textarea>
-          <div class="flex items-center gap-3 text-slate-400">
-            <label class="flex items-center gap-1"><input type="checkbox" name="ch_discord" value="1" {% if discord_ready %}checked{% else %}disabled{% endif %} class="accent-indigo-500"> Discord thread</label>
-            <label class="flex items-center gap-1"><input type="checkbox" name="ch_telegram" value="1" {% if telegram_ready %}checked{% else %}disabled{% endif %} class="accent-sky-500"> Telegram topic</label>
-            <button class="ml-auto px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-medium">Open</button>
-          </div>
+  <div class="flex-1 min-h-0 grid grid-cols-1 grid-rows-[auto_minmax(0,1fr)] lg:grid-rows-1 lg:grid-cols-[22rem_minmax(0,1fr)] rounded-xl border border-slate-800 bg-slate-900/40 overflow-hidden">
+    {# ── left: the chat list ── #}
+    <section id="dsc-list" class="flex flex-col min-h-0 max-h-[38vh] lg:max-h-none border-b lg:border-b-0 lg:border-r border-slate-800">
+      <div class="px-3 pt-2.5 pb-2 border-b border-slate-800 space-y-2 shrink-0">
+        <div class="flex items-center gap-2">
+          <h1 class="text-[17px] font-semibold text-slate-100">Discussions</h1>
+          <span class="text-[11px] text-slate-500 tabular-nums">{{ rows|length }}</span>
+        </div>
+        <div class="flex items-center gap-1 text-[10px] whitespace-nowrap">
+          <span class="flex items-center gap-1">
+            <span class="px-1.5 py-0.5 rounded border {% if discord_ready %}border-indigo-500/50 text-indigo-300{% else %}border-slate-700 text-slate-500{% endif %}" title="{{ 'the Discord bot and channel are set' if discord_ready else 'no Discord bot token / channel id saved (Settings → Integration)' }}">Discord {{ 'ready' if discord_ready else 'not set' }}</span>
+            <span class="px-1.5 py-0.5 rounded border {% if telegram_ready %}border-sky-500/50 text-sky-300{% else %}border-slate-700 text-slate-500{% endif %}" title="{{ 'the Telegram bot and group are set' if telegram_ready else ('no Telegram group id saved - Settings → Integration' if telegram_token else 'no Telegram bot token saved (Settings → Integration)') }}">Telegram {{ 'ready' if telegram_ready else 'not set' }}</span>
+            {# v4.278: the admin's relay switch (Settings → Integration → Discussions) #}
+            <span class="px-1.5 py-0.5 rounded border {% if relay_on %}border-emerald-500/50 text-emerald-300{% else %}border-slate-700 text-slate-500{% endif %}" title="{{ 'a reply in one chat is also posted into the other' if relay_on else 'replies stay in the chat they were written in (an admin can switch the relay on under Settings → Integration)' }}">Relay {{ 'on' if relay_on else 'off' }}</span>
+          </span>
+        </div>
+        <form method="get" action="/discussions" class="flex items-center gap-2 text-[12px]">
+          <select name="kind" class="flex-1 min-w-0 bg-slate-950/40 border border-slate-700 rounded-full px-2.5 py-1 text-[12px] text-slate-200" onchange="this.form.submit()">
+            <option value="">All kinds</option>
+            {% for k, lbl in kinds %}<option value="{{ k }}" {% if k == kind %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+          </select>
+          <select name="status" class="flex-1 min-w-0 bg-slate-950/40 border border-slate-700 rounded-full px-2.5 py-1 text-[12px] text-slate-200" onchange="this.form.submit()">
+            {% for s in statuses %}<option value="{{ s }}" {% if s == status %}selected{% endif %}>{{ s|capitalize }}</option>{% endfor %}
+          </select>
         </form>
-      </details>
-      {% endif %}
-      <div class="flex-1 min-h-0 overflow-y-auto">
+        {% if user.can_moderate %}
+        <details class="text-[12px]" {% if not rows %}open{% endif %}>
+          <summary class="cursor-pointer text-emerald-300 hover:text-emerald-200 select-none">+ New discussion</summary>
+          <form method="post" action="/discussions/new" class="pt-2 space-y-2">
+            <div class="flex gap-2">
+              <select name="kind" class="bg-slate-950/40 border border-slate-700 rounded px-2 py-1 text-[12px] text-slate-200">
+                {% for k, lbl in kinds %}<option value="{{ k }}" {% if k == 'topic' %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+              </select>
+              <input name="ref" placeholder="ref (study id, ticker, macro key)" class="flex-1 min-w-0 bg-slate-950/40 border border-slate-700 rounded px-2 py-1 text-[12px] text-slate-200">
+            </div>
+            <input name="title" required maxlength="200" placeholder="Title - becomes the thread's name" class="w-full bg-slate-950/40 border border-slate-700 rounded px-2 py-1 text-[12px] text-slate-200">
+            <textarea name="body" rows="3" placeholder="The opener: what to discuss" class="w-full bg-slate-950/40 border border-slate-700 rounded px-2 py-1 text-[12px] text-slate-200"></textarea>
+            <div class="flex items-center gap-3 text-slate-400">
+              <label class="flex items-center gap-1"><input type="checkbox" name="ch_discord" value="1" {% if discord_ready %}checked{% else %}disabled{% endif %} class="accent-indigo-500"> Discord thread</label>
+              <label class="flex items-center gap-1"><input type="checkbox" name="ch_telegram" value="1" {% if telegram_ready %}checked{% else %}disabled{% endif %} class="accent-sky-500"> Telegram topic</label>
+              <button class="ml-auto px-3 py-1 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-medium">Open</button>
+            </div>
+          </form>
+        </details>
+        {% endif %}
+      </div>
+      <div class="flex-1 min-h-0 overflow-y-auto py-1">
         {% for d in rows %}
-        {% set lk = links_of(d) %}
+        {% set av_txt = (d.ref|upper)[:4] if d.kind == 'company' and d.ref else (kind_labels[d.kind] or d.kind or '?')[:1]|upper %}
+        {% set last_iso = d.last_at_iso|default('', true) or ((d.last_activity_at.isoformat() ~ 'Z') if d.last_activity_at else '') %}
         <a href="/discussions?id={{ d.id }}&kind={{ kind }}&status={{ status }}"
-           class="block px-3 py-2 border-b border-slate-800/70 hover:bg-slate-800/50 {% if sel and sel.id == d.id %}bg-emerald-500/10{% endif %}">
-          <div class="flex items-center gap-2 text-[11px]">
-            <span class="px-1.5 rounded bg-slate-700/50 text-slate-300">{{ kind_labels[d.kind] }}</span>
-            {% if d.ref %}<span class="text-slate-500 truncate">{{ d.ref }}</span>{% endif %}
-            {% if d.status != 'open' %}<span class="px-1.5 rounded bg-slate-800 text-slate-500">closed</span>{% endif %}
-            <span class="ml-auto text-slate-500 tabular-nums">{{ d.n_contributions }}</span>
-          </div>
-          <div class="text-[13px] text-slate-200 truncate mt-0.5">{{ d.title }}</div>
-          <div class="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5">
-            {% if d.discord_thread_id %}<span class="text-indigo-300">discord</span>{% endif %}
-            {% if d.telegram_topic_id %}<span class="text-sky-300">telegram</span>{% endif %}
-            {% if d.channel_errors %}<span class="text-rose-300" title="{{ d.channel_errors|tojson|forceescape }}">channel error</span>{% endif %}
-            {% if d.last_activity_at %}<time class="ml-auto dsc-ts" data-utc="{{ d.last_activity_at.isoformat() }}Z">{{ d.last_activity_at.strftime('%Y-%m-%d %H:%M') }}</time>{% endif %}
-          </div>
+           data-did="{{ d.id }}" data-last-id="{{ d.last_id|default(0, true) }}" data-last-me="{{ 1 if d.last_me|default(false, true) else 0 }}"
+           class="dsl-row flex items-center gap-2.5 mx-1.5 px-2 py-2 rounded-lg hover:bg-slate-800/50 {% if sel and sel.id == d.id %}dsl-sel{% endif %}">
+          <span class="dsl-av" style="background:{{ PAL[d.id % 8] }}{% if av_txt|length > 2 %};font-size:12px{% endif %}">{{ av_txt }}</span>
+          <span class="flex-1 min-w-0">
+            <span class="flex items-center gap-2">
+              <span class="font-semibold text-[14px] text-slate-100 truncate">{{ d.title }}</span>
+              {% if last_iso %}<time class="dsl-time ml-auto shrink-0 text-[11px] text-slate-500 tabular-nums" data-utc="{{ last_iso }}"></time>{% endif %}
+            </span>
+            <span class="flex items-center gap-2 mt-0.5">
+              <span class="dsl-prev flex-1 min-w-0 truncate text-[12.5px] text-slate-500">{% if d.last_text|default('', true) %}{% if d.last_author|default('', true) %}<span class="text-slate-300">{{ d.last_author }}:</span> {% endif %}{{ d.last_text|replace('\n', ' ') }}{% else %}<span class="italic">{{ kind_labels[d.kind] }}{% if d.ref %} &middot; {{ d.ref }}{% endif %}</span>{% endif %}</span>
+              {% if d.status != 'open' %}<span class="shrink-0 text-[10px] px-1.5 rounded bg-slate-800 text-slate-500">closed</span>{% endif %}
+              {% if d.channel_errors %}<span class="shrink-0 text-[10px] text-rose-300" title="{{ d.channel_errors|tojson|forceescape }}">channel error</span>{% endif %}
+              <span class="dsl-dot shrink-0" title="new messages"></span>
+            </span>
+          </span>
         </a>
         {% else %}
         <p class="px-3 py-6 text-[12px] text-slate-500 text-center">No discussions{% if kind or status != 'all' %} with these filters{% endif %} yet.</p>
@@ -77,51 +93,103 @@
     </section>
 
     {# ── right: the picked discussion ── #}
-    <section class="rounded-xl border border-slate-800 bg-slate-900/40 flex flex-col min-h-0 overflow-hidden">
+    <section class="flex flex-col min-h-0 overflow-hidden">
       {% if sel %}
-      {% set lk = links_of(sel) %}
-      <div class="px-4 py-2.5 border-b border-slate-800 flex items-start justify-between gap-3 flex-wrap">
-        <div class="min-w-0">
-          <div class="flex items-center gap-2 text-[11px] text-slate-500">
-            <span class="px-1.5 rounded bg-slate-700/50 text-slate-300">{{ kind_labels[sel.kind] }}</span>
-            {% if sel.ref %}{% set su = subject_url_of(sel.kind, sel.ref) %}{% if su %}<a href="{{ su }}" class="text-emerald-300 hover:underline">{{ sel.ref }} &#8599;</a>{% else %}<span>{{ sel.ref }}</span>{% endif %}{% endif %}
-            <span>&middot; opened {{ sel.created_at.strftime('%Y-%m-%d') if sel.created_at else '' }}{% if sel.creator %} by {{ sel.creator.display_name or sel.creator.email }}{% endif %}</span>
+      {% set sav = (sel.ref|upper)[:4] if sel.kind == 'company' and sel.ref else (kind_labels[sel.kind] or sel.kind or '?')[:1]|upper %}
+      <div class="px-4 py-2 border-b border-slate-800 flex items-center gap-3 shrink-0">
+        <span class="dsh-av" style="background:{{ PAL[sel.id % 8] }}{% if sav|length > 2 %};font-size:11px{% endif %}">{{ sav }}</span>
+        <div class="min-w-0 flex-1">
+          <h2 class="text-[15px] font-semibold text-slate-100 truncate">{{ sel.title }}</h2>
+          <div class="flex items-center gap-1.5 text-[11.5px] text-slate-500 truncate">
+            <span>{{ kind_labels[sel.kind] }}</span>
+            {% if sel.ref %}&middot; {% set su = subject_url_of(sel.kind, sel.ref) %}{% if su %}<a href="{{ su }}" class="text-emerald-300 hover:underline">{{ sel.ref }} &#8599;</a>{% else %}<span>{{ sel.ref }}</span>{% endif %}{% endif %}
+            <span>&middot; {{ sel.n_contributions or 0 }} message{{ '' if (sel.n_contributions or 0) == 1 else 's' }}</span>
+            <span class="hidden md:inline">&middot; opened {{ sel.created_at.strftime('%Y-%m-%d') if sel.created_at else '' }}{% if sel.creator %} by {{ sel.creator.display_name or sel.creator.email }}{% endif %}</span>
             {% if sel.status != 'open' %}<span class="px-1.5 rounded bg-slate-800 text-slate-400">closed</span>{% endif %}
           </div>
-          <h2 class="text-base font-semibold text-slate-100 truncate">{{ sel.title }}</h2>
         </div>
-        <div class="flex items-center gap-2 text-[11px]">
-          {% if lk.discord %}<a href="{{ lk.discord }}" target="_blank" rel="noopener" class="px-2 py-1 rounded border border-indigo-500/50 text-indigo-300 hover:bg-indigo-500/10">Open in Discord &#8599;</a>{% endif %}
-          {% if lk.telegram %}<a href="{{ lk.telegram }}" target="_blank" rel="noopener" class="px-2 py-1 rounded border border-sky-500/50 text-sky-300 hover:bg-sky-500/10">Open in Telegram &#8599;</a>{% endif %}
-          {% if user.can_moderate %}
-            <button type="button" hx-post="/discussions/{{ sel.id }}/sync" hx-target="#dscbox" hx-swap="innerHTML" class="px-2 py-1 rounded border border-slate-700 text-slate-400 hover:text-slate-200" title="re-read the Discord thread now">Refresh</button>
+        {% if user.can_moderate %}
+        <details class="dsh-menu relative shrink-0">
+          <summary class="list-none cursor-pointer w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:bg-slate-800/60 hover:text-slate-200 text-xl leading-none" title="More">&#8942;</summary>
+          <div class="absolute right-0 mt-1 w-56 rounded-lg border border-slate-700 bg-slate-900 shadow-xl py-1 z-20 text-[13px]">
+            <button type="button" hx-post="/discussions/{{ sel.id }}/sync" hx-target="#dscbox" hx-swap="innerHTML"
+                    onclick="this.closest('details').removeAttribute('open')"
+                    class="w-full text-left px-3 py-1.5 text-slate-300 hover:bg-slate-800/70" title="re-read the Discord thread now">Refresh from Discord</button>
             {% if sel.status == 'open' %}
-            <form method="post" action="/discussions/{{ sel.id }}/close"><button class="px-2 py-1 rounded border border-slate-700 text-slate-400 hover:text-rose-300">Close</button></form>
+            <form method="post" action="/discussions/{{ sel.id }}/close"><button class="w-full text-left px-3 py-1.5 text-rose-300 hover:bg-slate-800/70">Close the discussion</button></form>
             {% else %}
-            <form method="post" action="/discussions/{{ sel.id }}/reopen"><button class="px-2 py-1 rounded border border-slate-700 text-slate-400 hover:text-emerald-300">Reopen</button></form>
+            <form method="post" action="/discussions/{{ sel.id }}/reopen"><button class="w-full text-left px-3 py-1.5 text-emerald-300 hover:bg-slate-800/70">Reopen the discussion</button></form>
             {% endif %}
-          {% endif %}
-        </div>
+          </div>
+        </details>
+        {% endif %}
       </div>
       {% if sel.channel_errors %}
-      <div class="px-4 py-2 border-b border-rose-500/30 bg-rose-500/5 text-[12px] text-rose-200">
+      <div class="px-4 py-2 border-b border-rose-500/30 bg-rose-500/5 text-[12px] text-rose-200 shrink-0">
         {% for ch, why in sel.channel_errors.items() %}<div><b>{{ ch|capitalize }}</b> was not opened: {{ why }}</div>{% endfor %}
       </div>
       {% endif %}
-      <div id="dscbox" class="flex-1 min-h-0 flex flex-col px-4 py-3">
-        {% with d=chat.d, messages=chat.messages, links=chat.links, can_moderate=chat.can_moderate %}{% include "_discussion_chat.html" %}{% endwith %}
+      <div id="dscbox" class="flex-1 min-h-0 flex flex-col">
+        {% with d=chat.d, messages=chat.messages, links=chat.links, can_moderate=chat.can_moderate, me=chat.me %}{% include "_discussion_chat.html" %}{% endwith %}
       </div>
       {% else %}
       <div class="flex-1 flex items-center justify-center text-[13px] text-slate-500 px-6 text-center">
-        {% if user.can_moderate %}Open a discussion on the left: it becomes a thread in Discord and a topic in Telegram, and what members write there shows here.{% else %}No discussion picked.{% endif %}
+        {% if user.can_moderate %}Open a discussion on the left: it becomes a thread in Discord and a topic in Telegram, and what members write there shows here.{% else %}Select a discussion to start messaging.{% endif %}
       </div>
       {% endif %}
     </section>
   </div>
 </div>
-<script>(function(){
-  document.querySelectorAll('.dsc-ts').forEach(function(el){
-    var d = new Date(el.getAttribute('data-utc')); if (!isNaN(d.getTime())) el.textContent = d.toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'});
+<script>(function () {
+  var DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  // Telegram's list times: HH:MM today, the weekday within the week, else the date
+  function when(d) {
+    var now = new Date();
+    if (d.toDateString() === now.toDateString()) return pad(d.getHours()) + ':' + pad(d.getMinutes());
+    if ((now - d) < 6 * 864e5) return DAYS[d.getDay()];
+    return d.toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : '2-digit'});
+  }
+  function stamp(el, iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return;
+    el.setAttribute('data-utc', iso);
+    el.textContent = when(d);
+    el.title = d.toLocaleString();
+  }
+  function seen(id) { try { var v = localStorage.getItem('th.chat.seen.' + id); return v == null ? null : (parseInt(v, 10) || 0); } catch (e) { return null; } }
+  function paint(row) {
+    var s = seen(row.getAttribute('data-did')), last = parseInt(row.getAttribute('data-last-id'), 10) || 0;
+    // a discussion never opened here counts as unread only when it has messages - and not when the last one is my own
+    var mine = row.getAttribute('data-last-me') === '1';
+    row.classList.toggle('dsl-unread', last > 0 && !mine && (s == null || last > s));
+  }
+  function rowOf(did) { return document.querySelector('#dsc-list .dsl-row[data-did="' + did + '"]'); }
+  document.querySelectorAll('#dsc-list .dsl-time').forEach(function (el) { stamp(el, el.getAttribute('data-utc')); });
+  document.querySelectorAll('#dsc-list .dsl-row').forEach(paint);
+  // the chat window tells the list what it saw and what arrived
+  document.addEventListener('thchat:seen', function (e) {
+    var r = e.detail && rowOf(e.detail.did); if (r) paint(r);
+  });
+  document.addEventListener('thchat:message', function (e) {
+    var m = e.detail && e.detail.message, r = e.detail && rowOf(e.detail.did);
+    if (!m || !r) return;
+    if (typeof m.id === 'number' && m.id > (parseInt(r.getAttribute('data-last-id'), 10) || 0)) r.setAttribute('data-last-id', m.id);
+    var p = r.querySelector('.dsl-prev');
+    if (p) {
+      p.textContent = '';
+      var a = document.createElement('span'); a.className = 'text-slate-300'; a.textContent = (m.me ? 'You' : (m.author || 'member')) + ': ';
+      p.appendChild(a); p.appendChild(document.createTextNode(String(m.text || (m.photo ? 'Photo' : '')).replace(/\s+/g, ' ')));
+    }
+    var t = r.querySelector('.dsl-time');
+    if (!t) { t = document.createElement('time'); t.className = 'dsl-time ml-auto shrink-0 text-[11px] text-slate-500 tabular-nums'; var h = r.querySelector('.font-semibold'); if (h) h.parentNode.appendChild(t); }
+    if (m.ts_iso) stamp(t, m.ts_iso);
+    paint(r);
+    var list = r.parentNode; if (list && list.firstElementChild !== r) list.insertBefore(r, list.firstElementChild);   // newest on top
+  });
+  // the ⋮ menu closes on a click outside
+  document.addEventListener('click', function (e) {
+    document.querySelectorAll('details.dsh-menu[open]').forEach(function (d) { if (!d.contains(e.target)) d.removeAttribute('open'); });
   });
 })();</script>
 {% endblock %}
