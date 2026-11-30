@@ -25,7 +25,7 @@
   <div id="fcChart" class="flex-1 min-h-0 rounded border border-slate-800 bg-slate-950/30 relative select-none"></div>
 </div>
 
-<script src="/static/of_chart.js"></script>
+<script src="/static/of_chart.js?v={{ version }}"></script>
 <script>
 (function () {
   var $ = function (id) { return document.getElementById(id); };
@@ -55,6 +55,7 @@
       .then(function (j) {
         if (S.sym !== sym) return;
         var n = S.inst.setBars((j && j.bars) || []);
+        S.inst.setEarnings((j && j.earnings) || [], j && j.next_earnings);     // v4.286: the E marks
         $('fcNote').textContent = n ? 'daily · to ' + j.bars[j.bars.length - 1].time : 'no bars for ' + sym;
         if (S.state) S.inst.setPrices(S.state);
       })

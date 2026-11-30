@@ -1,9 +1,19 @@
-/* TradeHunter - the Option Finder's price chart (v4.276 / v4.277).
+/* TradeHunter - the Option Finder's price chart (v4.276 / v4.277 / v4.286).
  *
  * Daily candles of a ticker with the Entry / Target / Worst prices as lines the member DRAGS; used by
  * the finder tab (under its price bar) and by the chart's own window (/options/finder-chart), so there
  * is one copy of the chart code. The chart knows nothing about the finder: it is given bars and prices
  * (setBars / setPrices) and reports a drag through onDrag(kind, price); the pages decide what that means.
+ *
+ * v4.286 (user: "in the TV chart in the option finder, i need to show the ATR(14). I also need to show the
+ * EMA20 Red, EMA50 Green, EMA 200 Purple"): three EMA lines over the candles (TradingView's EMA: seeded with
+ * the SMA of the first N closes, then alpha = 2 / (N + 1)) and ATR(14) (Wilder's smoothing of the true range)
+ * in a legend at the chart's top-left - the hovered bar's figures, else the last bar's. The figures are
+ * computed here from the bars given (no server call); indAt(time) / lastInd() hand them to a page.
+ * Also v4.286 (user: "show the earnings in the chart, just same symbol used in tradingview" / "the Entry SL and
+ * target when double clicked in the chart i need to be able to edit the value"): setEarnings(past, next) puts
+ * TradingView's "E" mark under the bar of each earnings date (the next date in the legend), and a DOUBLE-CLICK on
+ * a line opens a box at the line to type its price (Enter applies through onDrag, Esc cancels).
  *
  *   var c = new THFinderChart(el, {onDrag: function (k, price) {...}, onUnlock: function () {...}});
  *   THFinderChart.load(libUrl).then(function () { c.setBars(bars); c.setPrices({entry, target, worst, lock, levels}); });
@@ -15,7 +25,31 @@
   var COLORS = {entry: '#38bdf8', target: '#34d399', worst: '#fb7185'};
   var WORDS = {entry: 'Entry', target: 'Target', worst: 'Worst'};
   var LVL_COLORS = {matp: '#f97316', mbp: '#16a34a'};
+  var EMAS = [{n: 20, color: '#ef4444'}, {n: 50, color: '#22c55e'}, {n: 200, color: '#a855f7'}];   // red, green, purple
+  var ATR_N = 14;
   var libPromise = null;
+
+  function ema(closes, n) {                      // TradingView's EMA: the SMA of the first n closes seeds it
+    var out = new Array(closes.length).fill(null), k = 2 / (n + 1), sum = 0;
+    for (var i = 0; i < closes.length; i++) {
+      sum += closes[i];
+      if (i === n - 1) out[i] = sum / n;
+      else if (i >= n) out[i] = closes[i] * k + out[i - 1] * (1 - k);
+    }
+    return out;
+  }
+  function atr(rows, n) {                        // Wilder's ATR: the SMA of the first n true ranges seeds it
+    var out = new Array(rows.length).fill(null), tr = [], sum = 0;
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i], prev = i ? rows[i - 1].close : null;
+      var t = prev == null ? r.high - r.low : Math.max(r.high - r.low, Math.abs(r.high - prev), Math.abs(r.low - prev));
+      tr.push(t);
+      sum += t;
+      if (i === n - 1) out[i] = sum / n;
+      else if (i >= n) out[i] = (out[i - 1] * (n - 1) + t) / n;
+    }
+    return out;
+  }
 
   function FinderChart(el, opts) {
     this.el = el;
@@ -27,6 +61,11 @@
     this.lvl = {};
     this.drag = null;
     this.bars = 0;
+    this.rows = [];
+    this.ind = {};                               // v4.286: {ema20, ema50, ema200, atr} arrays, one per bar
+    this.emaSeries = {};
+    this.earn = {past: [], next: null};
+    this.editor = null;
     this._build();
     el.thFinderChart = this;                     // the instance from its element (a page's checks, the console)
   }
@@ -63,11 +102,105 @@
     ['worst', 'entry', 'target'].forEach(function (k) {
       self.lines[k] = self.series.createPriceLine({price: 0, color: COLORS[k], lineWidth: 2, lineStyle: 0, axisLabelVisible: false, lineVisible: false, title: WORDS[k]});
     });
+    // v4.286: the EMA lines (no last-value label or price line of their own: the scale stays the candles')
+    EMAS.forEach(function (e) {
+      self.emaSeries[e.n] = self.chart.addLineSeries({color: e.color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false,
+                                                      crosshairMarkerVisible: false, autoscaleInfoProvider: function () { return null; }});
+    });
+    // the legend: EMA20 / EMA50 / EMA200 / ATR(14) of the hovered bar (else the last), in the chart's corner
+    this.legend = document.createElement('div');
+    this.legend.className = 'th-ofc-legend';
+    this.legend.style.cssText = 'position:absolute;left:8px;top:6px;z-index:3;pointer-events:none;font-size:11px;line-height:1.4;' +
+                                'font-variant-numeric:tabular-nums;color:' + (lightMode ? '#334155' : '#94a3b8') + ';white-space:nowrap';
+    el.appendChild(this.legend);
+    this.chart.subscribeCrosshairMove(function (param) {
+      var i = null;
+      if (param && param.time != null && param.logical != null) i = Math.round(param.logical);
+      self._legend(i);
+    });
     // the drag is caught before the chart's own handlers (capture), so a line is dragged and the chart is not panned
     el.addEventListener('pointerdown', function (ev) { self._down(ev); }, true);
     el.addEventListener('pointermove', function (ev) { self._move(ev); }, true);
     el.addEventListener('pointerup', function (ev) { self._up(ev); }, true);
     el.addEventListener('pointercancel', function (ev) { self._up(ev); }, true);
+    el.addEventListener('dblclick', function (ev) { self._dbl(ev); }, true);   // v4.286: type a line's price
+  };
+
+  // v4.286: the earnings marks - TradingView's "E" under the bar of each past earnings date that has a bar; the
+  // next date (no bar yet) is said in the legend. past = [{on, when}] or [dates], next = {date | on, when | days}.
+  FinderChart.prototype.setEarnings = function (past, next) {
+    this.earn = {past: (past || []).map(function (e) { return typeof e === 'string' ? {on: e} : e; }).filter(function (e) { return e && e.on; }),
+                 next: next || null};
+    this._marks();
+    this._legend(null);
+  };
+  FinderChart.prototype._marks = function () {
+    if (!this.rows.length) { try { this.series.setMarkers([]); } catch (err) { /* ignore */ } return; }
+    var have = {};
+    this.rows.forEach(function (r) { have[r.time] = true; });
+    var marks = this.earn.past.filter(function (e) { return have[e.on]; }).map(function (e) {
+      return {time: e.on, position: 'belowBar', shape: 'circle', color: '#60a5fa', size: 1, text: 'E'};
+    });
+    marks.sort(function (a, b) { return a.time < b.time ? -1 : (a.time > b.time ? 1 : 0); });
+    try { this.series.setMarkers(marks); } catch (err) { /* an older library: no marks */ }
+  };
+  FinderChart.prototype._nextEarnWords = function () {
+    var n = this.earn.next;
+    if (!n) return '';
+    var d = n.date || n.on;
+    if (!d) return '';
+    var when = n.when === 'bmo' ? ' before the open' : (n.when === 'amc' ? ' after the close' : '');
+    var days = n.days != null ? ' (' + (n.days === 0 ? 'today' : 'in ' + n.days + ' day' + (n.days === 1 ? '' : 's')) + ')' : '';
+    return '<span style="color:#60a5fa">E</span> next ' + d + when + days;
+  };
+
+  // v4.286: a double-click on a line opens a small box at the line to TYPE its price. Enter applies it (through
+  // onDrag, as a drag would - the Entry unlocks first, as a drag does); Esc, a click elsewhere or a blur cancels.
+  FinderChart.prototype._dbl = function (ev) {
+    if (!this._vals().length) return;
+    var k = this._hit(this._y(ev));
+    if (!k) return;
+    ev.preventDefault(); ev.stopPropagation();
+    this._edit(k);
+  };
+  FinderChart.prototype._edit = function (k) {
+    var self = this;
+    this._closeEditor();
+    var v = this.prices[k], y = this.series.priceToCoordinate(v);
+    if (!(v > 0) || y == null) return;
+    var box = document.createElement('div');
+    box.className = 'th-ofc-edit';
+    box.style.cssText = 'position:absolute;right:64px;top:' + Math.max(0, Math.round(y) - 13) + 'px;z-index:5;display:flex;align-items:center;gap:4px;' +
+                        'padding:2px 4px;border-radius:4px;background:#0f172a;border:1px solid ' + COLORS[k] + ';font-size:11px;color:#e2e8f0';
+    box.innerHTML = '<b style="color:' + COLORS[k] + '">' + WORDS[k] + '</b>';
+    var inp = document.createElement('input');
+    inp.type = 'number'; inp.step = '0.01'; inp.min = '0.01'; inp.value = (+v).toFixed(2);
+    inp.style.cssText = 'width:84px;padding:1px 4px;border-radius:3px;border:1px solid #334155;background:#1e293b;color:#f8fafc;font-size:11px;font-variant-numeric:tabular-nums';
+    inp.title = 'Type the ' + WORDS[k] + ' price - Enter applies, Esc cancels';
+    box.appendChild(inp);
+    inp.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        var p = parseFloat(inp.value);
+        if (p > 0) {
+          if (k === 'entry' && self.lock && self.opts.onUnlock) self.opts.onUnlock();
+          if (self.opts.onDrag) self.opts.onDrag(k, p);
+        }
+        self._closeEditor();
+      } else if (e.key === 'Escape') { e.preventDefault(); self._closeEditor(); }
+      e.stopPropagation();
+    });
+    inp.addEventListener('blur', function () { setTimeout(function () { if (self.editor === box) self._closeEditor(); }, 120); });
+    ['pointerdown', 'pointermove', 'pointerup', 'dblclick', 'wheel'].forEach(function (t) { box.addEventListener(t, function (e) { e.stopPropagation(); }); });
+    this.el.appendChild(box);
+    this.editor = box;
+    this.el.dataset.editing = k;
+    inp.focus(); inp.select();
+  };
+  FinderChart.prototype._closeEditor = function () {
+    if (this.editor && this.editor.parentNode) this.editor.parentNode.removeChild(this.editor);
+    this.editor = null;
+    delete this.el.dataset.editing;
   };
 
   FinderChart.prototype._vals = function () {
@@ -76,13 +209,50 @@
   };
 
   FinderChart.prototype.setBars = function (bars) {           // [{time, open, high, low, close}]
+    var self = this;
     var rows = (bars || []).filter(function (b) { return b && b.time && b.close != null; })
       .map(function (b) { return {time: b.time, open: +b.open, high: +b.high, low: +b.low, close: +b.close}; });
     this.series.setData(rows);
+    this.rows = rows;
     this.bars = rows.length;
+    // v4.286: the indicators from the bars given
+    var closes = rows.map(function (r) { return r.close; });
+    this.ind = {atr: atr(rows, ATR_N)};
+    EMAS.forEach(function (e) {
+      var v = ema(closes, e.n);
+      self.ind['ema' + e.n] = v;
+      self.emaSeries[e.n].setData(rows.map(function (r, i) { return v[i] == null ? null : {time: r.time, value: v[i]}; })
+                                      .filter(function (x) { return x; }));
+    });
     if (rows.length) this.chart.timeScale().setVisibleLogicalRange({from: Math.max(0, rows.length - 130), to: rows.length + 6});
+    this._marks();
     this._sync();
+    this._legend(null);
     return rows.length;
+  };
+
+  FinderChart.prototype.indAt = function (i) {                // the indicators at bar index i (the last when null)
+    if (!this.rows.length) return null;
+    if (i == null || i < 0 || i >= this.rows.length) i = this.rows.length - 1;
+    var r = this.rows[i], out = {time: r.time, close: r.close, atr: this.ind.atr ? this.ind.atr[i] : null};
+    EMAS.forEach(function (e) { out['ema' + e.n] = this.ind['ema' + e.n] ? this.ind['ema' + e.n][i] : null; }, this);
+    return out;
+  };
+  FinderChart.prototype.lastInd = function () { return this.indAt(null); };
+
+  FinderChart.prototype._legend = function (i) {
+    if (!this.legend) return;
+    var x = this.indAt(i);
+    if (!x) { this.legend.innerHTML = ''; return; }
+    function f(v) { return v == null ? '-' : (v >= 1000 ? v.toLocaleString(undefined, {maximumFractionDigits: 2}) : v.toFixed(2)); }
+    var parts = EMAS.map(function (e) {
+      return '<span style="color:' + e.color + '">EMA' + e.n + '</span> ' + f(x['ema' + e.n]);
+    });
+    var pct = x.atr != null && x.close > 0 ? ' (' + (x.atr / x.close * 100).toFixed(1) + '%)' : '';
+    parts.push('<span style="color:#fbbf24">ATR(' + ATR_N + ')</span> ' + f(x.atr) + pct);
+    var ne = this._nextEarnWords();
+    if (ne) parts.push(ne);
+    this.legend.innerHTML = parts.join('&nbsp;&nbsp;') + (i != null && i < this.rows.length - 1 ? ' <span style="opacity:.6">' + x.time + '</span>' : '');
   };
 
   FinderChart.prototype.setPrices = function (p) {            // {entry, target, worst, lock, levels: {matp, mbp}}
@@ -131,10 +301,20 @@
   };
 
   FinderChart.prototype._down = function (ev) {
+    if (this.editor && !this.editor.contains(ev.target)) this._closeEditor();   // v4.286: a click elsewhere closes the box
     if (ev.button !== 0 || !this._vals().length) return;
     var k = this._hit(this._y(ev));
     if (!k) return;
     ev.preventDefault(); ev.stopPropagation();
+    // v4.286: a second press on the same line within 400 ms is the double-click (the browser's own dblclick is
+    // swallowed by the drag's pointer capture): open the price box instead of a drag
+    var now = Date.now(), last = this._lastDown;
+    this._lastDown = {k: k, at: now, y: this._y(ev)};
+    if (last && last.k === k && now - last.at < 400 && Math.abs(last.y - this._y(ev)) < 8) {
+      this._lastDown = null;
+      this._edit(k);
+      return;
+    }
     if (k === 'entry' && this.lock && this.opts.onUnlock) this.opts.onUnlock();   // v4.277: the Entry is always draggable
     this.drag = k;
     this.chart.applyOptions({handleScroll: false, handleScale: false});

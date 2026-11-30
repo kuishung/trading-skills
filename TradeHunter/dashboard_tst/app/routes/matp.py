@@ -983,9 +983,27 @@ def matp_prices(symbol: str, tf: str = "D", user: User = Depends(require_user)):
             "daily": daily,
             "bars": rows,
             "next_earnings": earn.result(),
+            "earnings": _past_earnings(sym, rows),   # v4.286: the past dates for the chart's E marks
             "quote": quote.result(),   # {name, price, change, change_pct} for the header
             "structure": struct,
         }
+
+
+def _past_earnings(sym: str, rows: list) -> list:
+    """v4.286 (user: "show the earnings in the chart, just same symbol used in tradingview"): the stored
+    earnings dates (the screener collector's calendar, ``scr_store.earnings_dates``) from the first bar to
+    today, ``[{on, when}]`` oldest first; [] when the screener DB is not on this PC. Never raises."""
+    if not rows:
+        return []
+    try:
+        from .. import screener_db  # noqa: PLC0415
+        from ..services import scr_store  # noqa: PLC0415
+
+        start = str(rows[0].get("time") or "")[:10] or None
+        with screener_db.session() as sdb:
+            return [{"on": e["on"], "when": e.get("when")} for e in scr_store.earnings_dates(sdb, sym, start, None)]
+    except Exception:  # noqa: BLE001 - a chart decoration, never a reason to fail the feed
+        return []
 
 
 @router.get("/{symbol}", response_class=HTMLResponse)

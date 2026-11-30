@@ -2335,7 +2335,7 @@ def test_the_price_bar_range_is_the_members_own(client, fake):
                    # bar will be adjusted accordingly"): the price chart under the bar, its three lines draggable, kept in
                    # step with the bar both ways; the chart library loaded on first use
                    'id="ofChartBtn" aria-pressed="false"', 'id="ofChartBox" class="hidden', 'id="ofChart" class="relative select-none"',
-                   '<script src="/static/of_chart.js"></script>', "new THFinderChart($('ofChart'), {onDrag: ofcApply, onUnlock: ofUnlockEntry})",
+                   '<script src="/static/of_chart.js?v=', "new THFinderChart($('ofChart'), {onDrag: ofcApply, onUnlock: ofUnlockEntry})",
                    "function ofcSync()", "function ofcApply(k, price)", "getJSON('/matp/' + encodeURIComponent(sym) + '/prices')",
                    "    ofcSync();                           // v4.276: the chart's lines follow the bar",
                    "if (lsGet('th.of.chart') === '1') ofcToggle(true, false);",
@@ -2358,7 +2358,7 @@ def test_the_finder_chart_window_and_the_shared_chart_script(client, fake):
     """v4.277: /options/finder-chart is the chart in its own chromeless window, on the shared /static/of_chart.js,
     linked to the finder page over the BroadcastChannel "th_of_chart"; the script serves and holds the drag logic."""
     html = client.get("/options/finder-chart?symbol=nvda").text
-    for needle in ('<b id="fcSym" class="text-slate-100 text-base">NVDA</b>', '<script src="/static/of_chart.js"></script>',
+    for needle in ('<b id="fcSym" class="text-slate-100 text-base">NVDA</b>', '<script src="/static/of_chart.js?v=',
                    "new BroadcastChannel('th_of_chart')", "send({type: 'of-hello', sym: S.sym});",
                    "send({type: 'of-set', sym: S.sym, k: k, price: price});", "if (m.type === 'of-state') onState(m);",
                    "fetch('/matp/' + encodeURIComponent(sym) + '/prices'", 'href="/options?tab=find&symbol=NVDA"'):
@@ -2366,6 +2366,31 @@ def test_the_finder_chart_window_and_the_shared_chart_script(client, fake):
     assert 'href="/options"' not in html                                  # chromeless: no site menu
     js = client.get("/static/of_chart.js")
     assert js.status_code == 200
+    # v4.286 (user: "show the ATR(14) ... EMA20 Red EMA50 Green EMA 200 Purple"): the three EMA lines (TradingView's
+    # seeding) and ATR(14) (Wilder) computed from the bars, a legend of the hovered bar's figures
+    for needle in ("var EMAS = [{n: 20, color: '#ef4444'}, {n: 50, color: '#22c55e'}, {n: 200, color: '#a855f7'}];",
+                   "var ATR_N = 14;", "function ema(closes, n)", "if (i === n - 1) out[i] = sum / n;",
+                   "else if (i >= n) out[i] = closes[i] * k + out[i - 1] * (1 - k);", "function atr(rows, n)",
+                   "else if (i >= n) out[i] = (out[i - 1] * (n - 1) + t) / n;",
+                   "self.emaSeries[e.n] = self.chart.addLineSeries({color: e.color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false,",
+                   "this.chart.subscribeCrosshairMove(function (param) {", "FinderChart.prototype.indAt = function (i)",
+                   "FinderChart.prototype.lastInd = function ()", "ATR(' + ATR_N + ')</span> '", "this.legend.className = 'th-ofc-legend';",
+                   # the E marks (TradingView's: a circle with E under the bar) and the next date in the legend
+                   "FinderChart.prototype.setEarnings = function (past, next)",
+                   "return {time: e.on, position: 'belowBar', shape: 'circle', color: '#60a5fa', size: 1, text: 'E'};",
+                   "try { this.series.setMarkers(marks); } catch (err) { /* an older library: no marks */ }",
+                   "FinderChart.prototype._nextEarnWords = function ()",
+                   # a double-click on a line: a box to type its price; Enter applies through onDrag (the Entry unlocks first)
+                   "el.addEventListener('dblclick', function (ev) { self._dbl(ev); }, true);",
+                   "FinderChart.prototype._edit = function (k)", "box.className = 'th-ofc-edit';",
+                   "if (k === 'entry' && self.lock && self.opts.onUnlock) self.opts.onUnlock();",
+                   "if (self.opts.onDrag) self.opts.onDrag(k, p);", "else if (e.key === 'Escape') { e.preventDefault(); self._closeEditor(); }",
+                   # the drag's pointer capture swallows the browser's dblclick: a second press on the same line within 400 ms opens the box
+                   "if (last && last.k === k && now - last.at < 400 && Math.abs(last.y - this._y(ev)) < 8) {"):
+        assert needle in js.text, needle
+    assert "OFC.inst.setEarnings((j && j.earnings) || [], j && j.next_earnings);" in client.get("/options").text
+    assert "S.inst.setEarnings((j && j.earnings) || [], j && j.next_earnings);" in html
+    assert "EMA20</b> <b style=\"color:#22c55e\">EMA50</b> <b style=\"color:#a855f7\">EMA200</b>" in client.get("/options").text
     for needle in ("window.THFinderChart = FinderChart;", "FinderChart.load = function (url)", "autoscaleInfoProvider: function (orig)",
                    "FinderChart.prototype._hit = function (y)", "if (k === 'entry' && this.lock && this.opts.onUnlock) this.opts.onUnlock();",
                    "if (p != null && p > 0 && this.opts.onDrag) this.opts.onDrag(this.drag, p);",
@@ -2452,3 +2477,37 @@ def test_the_pane_liquidity_answer_carries_each_tickers_price(client, fake, scre
     assert j["ok"] is True
     assert j["prices"] == {"AAPL": {"spot": 231.5, "spot_src": "close", "spot_as_of": "2026-10-30T20:00:00Z",
                                     "chg_pct": 1.25}}
+
+
+def test_the_prices_feed_carries_the_past_earnings_dates(monkeypatch):
+    """v4.286: /matp/<sym>/prices adds ``earnings`` = the screener's stored earnings dates from the first bar on, for
+    the chart's E marks; [] when the screener DB is not there (never an error)."""
+    from app import screener_db
+    from app.routes import matp as matp_routes
+    from app.services import scr_store
+
+    class _S:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    seen = {}
+
+    def fake_dates(sdb, sym, start, end):
+        seen.update(sym=sym, start=start, end=end)
+        return [{"on": "2026-07-30", "when": "amc"}, {"on": "2026-10-29", "when": "amc"}]
+
+    monkeypatch.setattr(screener_db, "session", lambda: _S())
+    monkeypatch.setattr(scr_store, "earnings_dates", fake_dates)
+    rows = [{"time": "2026-06-01", "open": 1, "high": 1, "low": 1, "close": 1}, {"time": "2026-11-30", "open": 1, "high": 1, "low": 1, "close": 1}]
+    assert matp_routes._past_earnings("AAPL", rows) == [{"on": "2026-07-30", "when": "amc"}, {"on": "2026-10-29", "when": "amc"}]
+    assert seen == {"sym": "AAPL", "start": "2026-06-01", "end": None}
+    assert matp_routes._past_earnings("AAPL", []) == []
+
+    def boom(*a, **k):
+        raise RuntimeError("no screener db")
+
+    monkeypatch.setattr(scr_store, "earnings_dates", boom)
+    assert matp_routes._past_earnings("AAPL", rows) == []

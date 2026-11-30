@@ -227,6 +227,31 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-01 - v4.286: Option Finder chart - EMA20 / EMA50 / EMA200 lines, an ATR(14) legend, the E earnings marks, double-click to type a line's price
+
+The user: *"in the TV chart in the option finder, i need to show the ATR(14). I also need to show the EMA20 Red,
+EMA50 Green, EMA 200 Purple"*.
+
+- `static/of_chart.js` (the finder tab's chart AND its own window share it): three EMA line series over the candles
+  (red / green / purple; TradingView's EMA - the SMA of the first N closes seeds it, then alpha = 2 / (N + 1)) and
+  ATR(14) (Wilder's smoothing of the true range), computed in the page from the bars already loaded (two years of
+  daily closes from `/matp/<sym>/prices`, so the 200-day line has its warm-up; no new server call). A legend at the
+  chart's top-left shows the figures of the hovered bar (with its date), else the last bar's; ATR also as a percent
+  of the close. The EMA series add no price-scale labels and do not stretch the scale (the three dragged lines still
+  do). `indAt(i)` / `lastInd()` hand the figures to a page.
+- Earnings (user: *"show the earnings in the chart, just same symbol used in tradingview"*): TradingView's "E" in a
+  circle under the bar of each past earnings date (the screener's stored calendar, now on `/matp/<sym>/prices` as
+  `earnings`, `_past_earnings`; [] without the screener DB), and the next date in the legend ("E next 2027-01-28
+  after the close (in 58 days)") from the feed's `next_earnings`.
+- Double-click (user: *"the Entry SL and target when double clicked in the chart i need to be able to edit the
+  value"*): a double-click on the Entry, Target or Worst line opens a small box at the line with its price; Enter
+  applies it exactly as a drag would (the bar, the boxes and the ranking follow; the Entry unlocks from the last
+  price first), Esc or a click elsewhere cancels. Works on the finder tab and in the chart's own window.
+- `templates/options.html`: the chart box's note names the lines, the legend, the E mark and the double-click.
+- Both pages load the script as `/static/of_chart.js?v=<version>` so a browser never keeps an old copy after a
+  deploy (the local check first ran the cached v4.277 script).
+- `tests/test_options_page.py`: the script's needles.
+
 ### 2026-12-01 - v4.285: the model credit beside "Nous Hermes"; a stalled MATP run says why
 
 The user, after the MATP queue sat 20 hours while every poll of the Nous agent died on DeepSeek's HTTP 402

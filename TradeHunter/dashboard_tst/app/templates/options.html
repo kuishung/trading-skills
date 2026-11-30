@@ -817,12 +817,12 @@
        Entry / Target / Worst prices as lines; drag a line and its handle on the bar, its box and the ranking follow #}
     <div id="ofChartBox" class="hidden rounded border border-slate-800 bg-slate-950/30">
       <div class="flex items-center justify-between gap-2 px-2 py-1 text-[11px] text-slate-500 flex-wrap">
-        <span>Drag <b style="color:#fb7185">Worst</b>, <b style="color:#34d399">Target</b> and <b style="color:#38bdf8">Entry</b> on the chart; the bar follows. Dragging Entry unticks "fixed at the last price" (tick it again to pin the entry to the last price). Scroll to zoom, drag elsewhere to pan.</span>
+        <span>Drag <b style="color:#fb7185">Worst</b>, <b style="color:#34d399">Target</b> and <b style="color:#38bdf8">Entry</b> on the chart; the bar follows. Dragging Entry unticks "fixed at the last price" (tick it again to pin the entry to the last price). Scroll to zoom, drag elsewhere to pan. Lines: <b style="color:#ef4444">EMA20</b> <b style="color:#22c55e">EMA50</b> <b style="color:#a855f7">EMA200</b>; <b style="color:#fbbf24">ATR(14)</b> in the corner (hover a bar for its own figures); <b style="color:#60a5fa">E</b> under a bar = earnings. Double-click a line to type its price.</span>
         <span id="ofChartNote"></span>
       </div>
       <div id="ofChart" class="relative select-none" style="height:300px"></div>
     </div>
-    <script src="/static/of_chart.js"></script>  {# v4.277: the chart, shared with its own window (/options/finder-chart) #}
+    <script src="/static/of_chart.js?v={{ version }}"></script>  {# v4.277: the chart, shared with its own window (/options/finder-chart); v4.286: the version in the URL so a browser never keeps an old copy after a deploy #}
     <div id="ofMsg" class="hidden rounded border border-slate-700 px-3 py-2 text-xs text-slate-300"></div>
     <div id="ofInfo" class="hidden text-[11px] text-slate-400 leading-snug"></div>
     <div id="ofSurfRow" class="hidden"><button type="button" id="ofSurf" class="rounded border border-emerald-600/60 px-2.5 py-1 text-[11px] text-emerald-300 hover:bg-emerald-500/10"
@@ -2194,6 +2194,7 @@
       return getJSON('/matp/' + encodeURIComponent(sym) + '/prices').then(function (j) {
         if (OFC.sym !== sym) return;
         var n = OFC.inst.setBars((j && j.bars) || []);
+        OFC.inst.setEarnings((j && j.earnings) || [], j && j.next_earnings);    // v4.286: the E marks
         $('ofChartNote').textContent = n ? sym + ' \u00b7 daily \u00b7 to ' + j.bars[j.bars.length - 1].time : 'no bars for ' + sym;
         ofcSync();
       });
