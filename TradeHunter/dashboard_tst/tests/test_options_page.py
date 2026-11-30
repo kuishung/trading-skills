@@ -2375,10 +2375,14 @@ def test_the_finder_chart_window_and_the_shared_chart_script(client, fake):
                    "self.emaSeries[e.n] = self.chart.addLineSeries({color: e.color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false,",
                    "this.chart.subscribeCrosshairMove(function (param) {", "FinderChart.prototype.indAt = function (i)",
                    "FinderChart.prototype.lastInd = function ()", "ATR(' + ATR_N + ')</span> '", "this.legend.className = 'th-ofc-legend';",
-                   # the E marks (TradingView's: a circle with E under the bar) and the next date in the legend
-                   "FinderChart.prototype.setEarnings = function (past, next)",
-                   "return {time: e.on, position: 'belowBar', shape: 'circle', color: '#60a5fa', size: 1, text: 'E'};",
-                   "try { this.series.setMarkers(marks); } catch (err) { /* an older library: no marks */ }",
+                   # the E badges ON THE TIME AXIS (TradingView's: a boxed E per past date, a dashed purple E + a dashed vertical
+                   # line at the upcoming one), re-placed as the chart scrolls; the next date also in the legend
+                   "FinderChart.prototype.setEarnings = function (past, next)", "this.axis.className = 'th-ofc-axis';",
+                   "this.chart.timeScale().subscribeVisibleLogicalRangeChange(function () { self._place(); });",
+                   "b.className = 'th-ofc-e';", "b2.className = 'th-ofc-e th-ofc-e-next';", "line.className = 'th-ofc-e-line';",
+                   "function weekdaysBetween(a, b)", "FinderChart.prototype._place = function ()",
+                   "if (b.ahead) { if (lastX != null && spacing) x = lastX + b.ahead * spacing; }",
+                   "try { this.chart.timeScale().applyOptions({rightOffset: ahead + 5}); } catch (err) { /* ignore */ }",
                    "FinderChart.prototype._nextEarnWords = function ()",
                    # a double-click on a line: a box to type its price; Enter applies through onDrag (the Entry unlocks first)
                    "el.addEventListener('dblclick', function (ev) { self._dbl(ev); }, true);",

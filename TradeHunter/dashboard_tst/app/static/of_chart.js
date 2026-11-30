@@ -12,8 +12,10 @@
  * computed here from the bars given (no server call); indAt(time) / lastInd() hand them to a page.
  * Also v4.286 (user: "show the earnings in the chart, just same symbol used in tradingview" / "the Entry SL and
  * target when double clicked in the chart i need to be able to edit the value"): setEarnings(past, next) puts
- * TradingView's "E" mark under the bar of each earnings date (the next date in the legend), and a DOUBLE-CLICK on
- * a line opens a box at the line to type its price (Enter applies through onDrag, Esc cancels).
+ * TradingView's "E" badges ON THE TIME AXIS (user, 2026-12-01: "the earning should be in the x axis like the
+ * tradingview style") - a boxed E at each past earnings date, a dashed purple E plus a dashed vertical line at the
+ * upcoming one, placed by timeToCoordinate and re-placed as the chart scrolls - and a DOUBLE-CLICK on a line opens
+ * a box at the line to type its price (Enter applies through onDrag, Esc cancels).
  *
  *   var c = new THFinderChart(el, {onDrag: function (k, price) {...}, onUnlock: function () {...}});
  *   THFinderChart.load(libUrl).then(function () { c.setBars(bars); c.setPrices({entry, target, worst, lock, levels}); });
@@ -118,6 +120,13 @@
       if (param && param.time != null && param.logical != null) i = Math.round(param.logical);
       self._legend(i);
     });
+    // v4.286: the earnings badges live in a layer over the time axis, re-placed as the chart scrolls or resizes
+    this.axis = document.createElement('div');
+    this.axis.className = 'th-ofc-axis';
+    this.axis.style.cssText = 'position:absolute;left:0;right:0;top:0;bottom:0;z-index:2;pointer-events:none;overflow:hidden';
+    el.appendChild(this.axis);
+    this.chart.timeScale().subscribeVisibleLogicalRangeChange(function () { self._place(); });
+    if (window.ResizeObserver) new ResizeObserver(function () { self._place(); }).observe(el);
     // the drag is caught before the chart's own handlers (capture), so a line is dragged and the chart is not panned
     el.addEventListener('pointerdown', function (ev) { self._down(ev); }, true);
     el.addEventListener('pointermove', function (ev) { self._move(ev); }, true);
@@ -134,15 +143,83 @@
     this._marks();
     this._legend(null);
   };
-  FinderChart.prototype._marks = function () {
-    if (!this.rows.length) { try { this.series.setMarkers([]); } catch (err) { /* ignore */ } return; }
+  FinderChart.prototype._marks = function () {                // (re)build the badges; _place puts them at their x
+    var self = this, axis = this.axis;
+    if (!axis) return;
+    axis.innerHTML = '';
+    this.badges = [];
+    if (!this.rows.length) return;
+    var bg = document.documentElement.classList.contains('light') ? '#ffffff' : '#0b1220';
     var have = {};
     this.rows.forEach(function (r) { have[r.time] = true; });
-    var marks = this.earn.past.filter(function (e) { return have[e.on]; }).map(function (e) {
-      return {time: e.on, position: 'belowBar', shape: 'circle', color: '#60a5fa', size: 1, text: 'E'};
+    function when(e) { return e.when === 'bmo' ? ' before the open' : (e.when === 'amc' ? ' after the close' : ''); }
+    this.earn.past.forEach(function (e) {
+      if (!have[e.on]) return;
+      var b = document.createElement('div');
+      b.className = 'th-ofc-e';
+      b.textContent = 'E';
+      b.title = 'Earnings ' + e.on + when(e);
+      b.style.cssText = 'position:absolute;width:15px;height:15px;line-height:13px;text-align:center;font-size:10px;font-weight:600;' +
+                        'border:1px solid #64748b;border-radius:3px;color:#64748b;background:' + bg + ';pointer-events:auto;transform:translateX(-50%)';
+      axis.appendChild(b);
+      self.badges.push({el: b, time: e.on, ahead: 0});
     });
-    marks.sort(function (a, b) { return a.time < b.time ? -1 : (a.time > b.time ? 1 : 0); });
-    try { this.series.setMarkers(marks); } catch (err) { /* an older library: no marks */ }
+    var n = this.earn.next, d = n && (n.date || n.on);
+    if (d && !have[d]) {                                   // the upcoming date: no bar yet, so days ahead of the last bar
+      var last = this.rows[this.rows.length - 1].time, ahead = weekdaysBetween(last, d);
+      if (ahead > 0 && ahead < 400) {
+        var b2 = document.createElement('div');
+        b2.className = 'th-ofc-e th-ofc-e-next';
+        b2.textContent = 'E';
+        b2.title = 'Next earnings ' + d + when(n) + (n.days != null ? ' (in ' + n.days + ' days)' : '');
+        b2.style.cssText = 'position:absolute;width:15px;height:15px;line-height:13px;text-align:center;font-size:10px;font-weight:600;' +
+                           'border:1px dashed #a855f7;border-radius:3px;color:#a855f7;background:' + bg + ';pointer-events:auto;transform:translateX(-50%)';
+        axis.appendChild(b2);
+        var line = document.createElement('div');          // TradingView's dashed vertical line at the upcoming date
+        line.className = 'th-ofc-e-line';
+        line.style.cssText = 'position:absolute;top:0;width:0;border-left:1px dashed rgba(168,85,247,.55);pointer-events:none';
+        axis.appendChild(line);
+        self.badges.push({el: b2, line: line, time: d, ahead: ahead});
+        if (ahead <= 60) {                                 // room on the right for it, as TradingView leaves
+          try { this.chart.timeScale().applyOptions({rightOffset: ahead + 5}); } catch (err) { /* ignore */ }
+        }
+      }
+    }
+    this._place();
+  };
+
+  function weekdaysBetween(a, b) {                        // trading days from a (exclusive) to b (inclusive), roughly
+    var da = new Date(a + 'T00:00:00Z'), db = new Date(b + 'T00:00:00Z'), n = 0;
+    if (!(db > da)) return 0;
+    for (var t = new Date(da); t < db;) {
+      t.setUTCDate(t.getUTCDate() + 1);
+      var wd = t.getUTCDay();
+      if (wd !== 0 && wd !== 6) n++;
+      if (n > 400) break;
+    }
+    return n;
+  }
+
+  FinderChart.prototype._place = function () {           // the badges at their dates' x, just above the time axis
+    var self = this;
+    if (!this.axis || !this.badges || !this.badges.length) return;
+    var ts = this.chart.timeScale(), h = this.el.clientHeight, axisH = 0, spacing = 0, lastX = null;
+    try { axisH = ts.height() || 0; } catch (err) { axisH = 26; }
+    try { spacing = ts.options().barSpacing || 0; } catch (err) { spacing = 0; }
+    if (this.rows.length) { try { lastX = ts.timeToCoordinate(this.rows[this.rows.length - 1].time); } catch (err) { lastX = null; } }
+    var bottom = axisH + 2, w = this.el.clientWidth;
+    this.badges.forEach(function (b) {
+      var x = null;
+      if (b.ahead) { if (lastX != null && spacing) x = lastX + b.ahead * spacing; }
+      else { try { x = ts.timeToCoordinate(b.time); } catch (err) { x = null; } }
+      var on = x != null && x >= -8 && x <= w + 8;
+      b.el.style.display = on ? '' : 'none';
+      if (on) { b.el.style.left = Math.round(x) + 'px'; b.el.style.bottom = bottom + 'px'; }
+      if (b.line) {
+        b.line.style.display = on ? '' : 'none';
+        if (on) { b.line.style.left = Math.round(x) + 'px'; b.line.style.height = Math.max(0, h - axisH) + 'px'; }
+      }
+    });
   };
   FinderChart.prototype._nextEarnWords = function () {
     var n = this.earn.next;

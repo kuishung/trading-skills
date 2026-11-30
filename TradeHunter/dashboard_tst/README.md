@@ -227,6 +227,18 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-01 - v4.287: Option Finder chart - the earnings E badges on the time axis, as TradingView draws them
+
+The user (a TradingView chart beside it): *"the earning should be in the x axis like the tradingview style"*. v4.286
+had put a circled E under each earnings bar.
+
+- `static/of_chart.js`: the marks are badges in a layer over the time axis - a boxed grey E at each past earnings
+  date, a dashed purple E with a dashed vertical line at the upcoming one (placed the right number of trading days
+  past the last bar; the right margin widens to reach it when it is within 60 trading days) - placed by
+  `timeToCoordinate` and re-placed as the chart scrolls or resizes; each badge's tooltip says the date and
+  before / after the session. The badges take the theme's background (no black boxes on the light theme).
+- `templates/options.html`: the chart note says "an E on the time axis = earnings (dashed purple = the next one)".
+
 ### 2026-12-01 - v4.286: Option Finder chart - EMA20 / EMA50 / EMA200 lines, an ATR(14) legend, the E earnings marks, double-click to type a line's price
 
 The user: *"in the TV chart in the option finder, i need to show the ATR(14). I also need to show the EMA20 Red,
@@ -239,10 +251,12 @@ EMA50 Green, EMA 200 Purple"*.
   chart's top-left shows the figures of the hovered bar (with its date), else the last bar's; ATR also as a percent
   of the close. The EMA series add no price-scale labels and do not stretch the scale (the three dragged lines still
   do). `indAt(i)` / `lastInd()` hand the figures to a page.
-- Earnings (user: *"show the earnings in the chart, just same symbol used in tradingview"*): TradingView's "E" in a
-  circle under the bar of each past earnings date (the screener's stored calendar, now on `/matp/<sym>/prices` as
-  `earnings`, `_past_earnings`; [] without the screener DB), and the next date in the legend ("E next 2027-01-28
-  after the close (in 58 days)") from the feed's `next_earnings`.
+- Earnings (user: *"show the earnings in the chart, just same symbol used in tradingview"*, then *"the earning
+  should be in the x axis like the tradingview style"*): TradingView's "E" badges ON THE TIME AXIS - a boxed E at
+  each past earnings date (the screener's stored calendar, now on `/matp/<sym>/prices` as `earnings`,
+  `_past_earnings`; [] without the screener DB) and a dashed purple E with a dashed vertical line at the upcoming
+  date (from the feed's `next_earnings`, placed the right number of trading days past the last bar), re-placed as the
+  chart scrolls or resizes; the next date also in the legend. (The first cut put the marks under the bars.)
 - Double-click (user: *"the Entry SL and target when double clicked in the chart i need to be able to edit the
   value"*): a double-click on the Entry, Target or Worst line opens a small box at the line with its price; Enter
   applies it exactly as a drag would (the bar, the boxes and the ranking follow; the Entry unlocks from the last
