@@ -227,6 +227,20 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-01 - v4.284: Options page - the left panel has a vertical drag handle; the watchlist never cuts the ticker
+
+The user: *"in the vol surface and the tab of inter and option finder the watchlist ticker name no sufficient space to
+show up. Please show the ticker name and add a divider so that the left panel can be adjusted"*. The left panel was a
+fixed 15rem and the watchlist row cut the TICKER (ellipsis) to keep its fixed price / change / liquidity columns.
+
+- `templates/options.html`: `#volVSplit`, a vertical handle between the left panel and the grid (large screens):
+  drag (mouse / touch) or arrow left / right sets the panel's width, 12rem to 40rem, remembered per browser in
+  `th.vol.aside`; a double-click returns to the default, now 17rem (was 15rem). `.vol-aside` takes
+  `var(--vol-aside-w, 17rem)`. One panel serves all three tabs (Volatility Surface, Interpolated, Option Finder).
+- The watchlist row: the ticker keeps its width (never an ellipsis); what does not fit is hidden from the right -
+  the liquidity verdict first (it shrinks with an ellipsis), then the price block - and the handle makes room.
+- `tests/test_options_page.py`: the handle, the width variable and limits, the row's rules.
+
 ### 2026-11-30 - v4.283: Interpolated surface - the tiles keep their colour while the stored window is still filling
 
 The user: *"the interpolated vol surface will not show the colour in tiles?"* While the TST-CM-History lane is

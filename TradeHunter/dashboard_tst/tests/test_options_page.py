@@ -1697,6 +1697,17 @@ def test_the_left_panel_has_the_watchlist_on_top_and_an_adjustable_split(client,
                    "No tickers in this list yet.", "bg-emerald-500/15", "text-emerald-300",
                    "$('volSym').value = row.dataset.sym;", "touchstart", "mousedown", "--vol-wl-h"):
         assert needle in html, needle
+    # v4.284 (user: "the watchlist ticker name no sufficient space to show up ... add a divider so that the left panel
+    # can be adjusted"): a VERTICAL handle after the panel sets its width (12-40rem, th.vol.aside, 17rem default);
+    # the watchlist row never cuts the ticker (the liquidity verdict gives way first)
+    for needle in ('id="volVSplit" role="separator" aria-orientation="vertical"', "'th.vol.aside'", "--vol-aside-w",
+                   "#volVSplit { width: 6px; cursor: col-resize; }", "function vsplitInit()", "vsplitInit();",
+                   "Math.max(12 * r, Math.min(px, 40 * r))", ".vol-aside { width: var(--vol-aside-w, 17rem); }",
+                   ".vol-wl-sym { flex: none; }", ".vol-wl-row { overflow: hidden; }",
+                   "if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;"):
+        assert needle in html, needle
+    assert "lg:w-60" not in html[html.index('<aside id="volAside"'):html.index('<aside id="volAside"') + 200]
+    assert html.index('id="volVSplit"') > html.index("</aside>") and html.index('id="volVSplit"') < html.index('id="volTabs"')
     # the order in the panel: watchlist pane, handle, controls (form), then the right panel
     order = [html.index(x) for x in ('id="volWlPane"', 'id="volSplit"', 'id="volCtlPane"', 'id="volForm"',
                                      'id="volLegend"', 'id="volPanelSurface"')]
@@ -2019,7 +2030,7 @@ def test_the_hide_new_and_thinly_listed_tick(client, fake):
     assert "el.innerHTML = '<span class=\"vol-wl-pv\">' + (ss[2] ? '~' : '') + esc(num(p.spot, 2)) + '</span>' +" in wp
     assert "'<span class=\"vol-wl-pc ' + (c > 0 ?" in wp
     for rule in (".vol-wl-pv { width: 2.95rem; text-align: right; }", ".vol-wl-pc { width: 2.45rem; text-align: right; }",
-                 ".vol-wl-lq { flex: none; width: 3.5rem; text-align: right; }"):
+                 ".vol-wl-lq { flex: 0 1 3.5rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }"):
         assert rule in html, rule
     assert "wlLiq(l.symbols.map(function (r) { return r.symbol; }));" in wp
     assert "MATP ' + esc(num(r.matp" not in wp          # v4.233: the pane shows the liquidity only, no MATP

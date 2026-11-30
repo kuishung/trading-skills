@@ -68,11 +68,20 @@
   .vol-wlpane { flex: none; height: 12rem; }
   /* v4.240 (user: "the price and the percentage in all the watchlist should align"): fixed, right-aligned columns -
      price, day change, liquidity - so every row lines up whatever the ticker or figure */
-  .vol-wl-sym { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* v4.284 (user: "the watchlist ticker name no sufficient space to show up. Please show the ticker name and add a
+     divider so that the left panel can be adjusted"): the ticker is never cut - it keeps its width; the row hides
+     what does not fit from the right (the liquidity verdict first), and the vertical handle #volVSplit widens the
+     panel so everything shows */
+  .vol-wl-row { overflow: hidden; }
+  .vol-wl-sym { flex: none; }
   .vol-wl-px { flex: none; display: inline-flex; gap: .2rem; margin-left: auto; }
   .vol-wl-pv { width: 2.95rem; text-align: right; }
   .vol-wl-pc { width: 2.45rem; text-align: right; }
-  .vol-wl-lq { flex: none; width: 3.5rem; text-align: right; }
+  .vol-wl-lq { flex: 0 1 3.5rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+  /* v4.284: the left panel's width on a large screen - set by the vertical handle (remembered per browser,
+     th.vol.aside; 17rem until then, 12rem to 40rem) */
+  @media (min-width: 1024px) { .vol-aside { width: var(--vol-aside-w, 17rem); } }
+  #volVSplit { width: 6px; cursor: col-resize; }
   /* v4.267: the remove x - faint until the row is hovered, red under the pointer */
   .vol-wl-x { flex: none; width: 1.1rem; margin-left: .1rem; text-align: center; font-size: 14px; line-height: 1; color: #64748b; opacity: .35; border-radius: .25rem; cursor: pointer; }
   .vol-wl-row:hover .vol-wl-x, .vol-wl-x:focus { opacity: 1; }
@@ -462,7 +471,7 @@
      adjustable"): the left panel holds two panes - the member's watchlists on top (a click on a
      ticker draws its surface), the controls below - and a drag handle between them (#volSplit)
      sets the split, remembered in localStorage th.vol.split. Phone: a fixed-height list, no handle. #}
-  <aside id="volAside" class="vol-aside shrink-0 lg:w-60 flex flex-col gap-2 min-h-0 lg:h-full lg:overflow-hidden">
+  <aside id="volAside" class="vol-aside shrink-0 flex flex-col gap-2 min-h-0 lg:h-full lg:overflow-hidden">
     <h1 class="shrink-0 text-sm font-medium text-slate-200 whitespace-nowrap">Volatility surface</h1>
     {# v4.224 (user: "give me a ranking list and when I click the list the selected will be overlay in the vol surface"):
        in a window opened from the Option Finder, the ranked calls as a list; a click picks a call (more clicks compare
@@ -628,6 +637,11 @@
     </div>
     </div>{# /controls pane #}
   </aside>
+  {# v4.284: the VERTICAL handle between the left panel and the grid (large screens only) - drag to widen or narrow
+     the panel (12rem to 40rem, remembered in th.vol.aside; double-click: back to 17rem); the same look as #volSplit #}
+  <div id="volVSplit" role="separator" aria-orientation="vertical" tabindex="0"
+       title="Drag to make the left panel wider or narrower (double-click: back to the default)"
+       class="hidden lg:block shrink-0 self-stretch rounded bg-slate-800 hover:bg-emerald-600/60 transition-colors"></div>
 
   <div class="min-w-0 flex-1 lg:flex-initial flex flex-col gap-2 min-h-0">
   {# v4.171: the two tabs - the listed surface (fixed expiry dates) and the interpolated one (fixed time
@@ -3570,6 +3584,47 @@
       if (wide.matches && aside.style.getPropertyValue('--vol-wl-h')) splitSet(pane.getBoundingClientRect().height);
     });
   }
+  // v4.284 (user: "add a divider so that the left panel can be adjusted"): the VERTICAL handle #volVSplit between the
+  // left panel and the grid - drag (mouse or touch) or arrow left / right sets the panel's width, 12rem to 40rem,
+  // remembered in th.vol.aside; a double-click goes back to the default 17rem. One panel serves all three tabs.
+  function vsplitClamp(px) { var r = remPx(); return Math.round(Math.max(12 * r, Math.min(px, 40 * r))); }
+  function vsplitSet(px) { $('volAside').style.setProperty('--vol-aside-w', vsplitClamp(px) + 'px'); }
+  function vsplitSave() { lsSet('th.vol.aside', String(Math.round($('volAside').getBoundingClientRect().width))); }
+  function vsplitInit() {
+    var aside = $('volAside'), bar = $('volVSplit'), drag = null;
+    if (!bar) return;
+    var saved = parseInt(lsGet('th.vol.aside'), 10);
+    var wide = window.matchMedia ? window.matchMedia('(min-width: 1024px)') : {matches: true};
+    if (saved > 0 && wide.matches) vsplitSet(saved);
+    function move(x) { if (drag) vsplitSet(drag.w + (x - drag.x)); }
+    function start(x, e) {
+      drag = {x: x, w: aside.getBoundingClientRect().width};
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+      if (e && e.cancelable) e.preventDefault();
+    }
+    function end() {
+      if (!drag) return;
+      drag = null;
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      vsplitSave();
+    }
+    bar.addEventListener('mousedown', function (e) { start(e.clientX, e); });
+    window.addEventListener('mousemove', function (e) { move(e.clientX); });
+    window.addEventListener('mouseup', end);
+    bar.addEventListener('touchstart', function (e) { if (e.touches[0]) start(e.touches[0].clientX, e); }, {passive: false});
+    window.addEventListener('touchmove', function (e) { if (drag && e.touches[0]) move(e.touches[0].clientX); }, {passive: true});
+    window.addEventListener('touchend', end);
+    window.addEventListener('touchcancel', end);
+    bar.addEventListener('keydown', function (e) {    // the keyboard: arrow left / right move the handle
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      vsplitSet(aside.getBoundingClientRect().width + (e.key === 'ArrowLeft' ? -16 : 16));
+      vsplitSave();
+    });
+    bar.addEventListener('dblclick', function () { aside.style.removeProperty('--vol-aside-w'); lsSet('th.vol.aside', null); });
+  }
   if (MODE === 'surface') {
     $('volWl').addEventListener('change', function () {
       WL.key = $('volWl').value;
@@ -3590,6 +3645,7 @@
       if (x && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); wlRemove(x.dataset.rm); }
     });
     splitInit();
+    vsplitInit();
     wlLoad();
   }
 
