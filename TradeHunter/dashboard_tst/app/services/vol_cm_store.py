@@ -510,7 +510,8 @@ def ranks(symbol, *, day, window_days, side="otm", root=None, values=None) -> di
                              "lo": round(lo, 4), "hi": round(hi, 4), "n": int(vals.size),
                              "pct": round(float((vals < cur).sum()) / vals.size, 4), "iv": round(float(cur), 4)}
     return {"cells": cells, "day": day, "window_days": int(window_days),
-            "first": str(on.min()), "last": str(on.max())}
+            "first": str(on.min()), "last": str(on.max()), "sessions": int(len(set(on.tolist()))),
+            "need": min_days}
 
 
 # ───────────────────────────────────── what is left to do ─────────────────────────────────────

@@ -2854,6 +2854,9 @@
     if (cmOwn(j)) {
       el.textContent = 'IV vs own past ' + j.rank_meta.window_days + ' days:';
       el.title = 'Each tile is coloured by where its IV sits in that cell\'s OWN interpolated history over the rank window (stored by the TST-CM-History lane; ' + j.rank_meta.n + ' cells ranked, sessions ' + (j.rank_meta.first || '?') + ' to ' + (j.rank_meta.last || '?') + '). Green = at its lowest, red = at its highest; grey = under 10 sessions of history.';
+    } else if (j && j.rank_meta && j.rank_meta.short) {   // v4.283: stored, but the window is still filling
+      el.textContent = 'IV vs this surface:';
+      el.title = 'The stored interpolated history of this ticker holds only ' + j.rank_meta.sessions + ' session' + (j.rank_meta.sessions === 1 ? '' : 's') + ' so far (' + j.rank_meta.need + ' are needed for a rank). Until the TST-CM-History lane has filled the window, each tile is coloured by where its IV sits among the other cells of this surface.';
     } else {
       el.textContent = 'IV vs this surface:';
       el.title = 'This ticker has no stored interpolated history yet (it is not in an option basket or a watchlist, or the TST-CM-History lane has not reached it), so each tile is coloured by where its IV sits among the other cells of this surface.';
@@ -2922,7 +2925,8 @@
       ' · price ' + spot +
       (j.has_greeks === false ? ' · no greeks or prices on a past day (the latest pass only)' : '') +
       (cmOwn(j) ? ' · tiles coloured against each cell\'s own past ' + j.rank_meta.window_days + ' days (stored history, ' + intText(j.rank_meta.n) + ' cells)'
-                : ' · tiles coloured within this surface (no stored history for ' + esc(j.symbol) + ' yet)') +
+                : (j.rank_meta && j.rank_meta.short ? ' · tiles coloured within this surface (the stored history holds ' + j.rank_meta.sessions + ' sessions so far; ' + j.rank_meta.need + ' are needed)'
+                                                    : ' · tiles coloured within this surface (no stored history for ' + esc(j.symbol) + ' yet)')) +
       plain(mon ? tidyNote(vw, 'horizon', 'horizons', 'row', 'rows') : tidyNote(vw, 'horizon', 'horizons'));
     infoHead($('cmInfo'), j, detail);
     cmLegendWords(j);

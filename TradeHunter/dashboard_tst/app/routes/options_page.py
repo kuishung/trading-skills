@@ -1886,6 +1886,12 @@ def _cm_ranks(out: dict, window_days: int) -> tuple:
     cells = {(int(k[0]), round(float(k[1]), 4)): v for k, v in rk["cells"].items()}
     ranks = [[(cells.get((int(h["days"]), round(float(row["m"]), 4))) or {}).get("rank") for h in hz] for row in rows_]
     n = sum(1 for row in ranks for v in row if v is not None)
+    if n * 2 < len(values):
+        # v4.283 (user: "the interpolated vol surface will not show the colour in tiles?"): while the lane is still
+        # backfilling, the stored window is too short for a rank on most cells (under MIN_HISTORY sessions) - the
+        # tiles would all go grey; keep the within-surface colouring until the window is in, and say so
+        meta.update(short=True, sessions=rk.get("sessions"), need=rk.get("need"), first=rk["first"], last=rk["last"])
+        return None, meta
     return ranks, {"src": "store", "window_days": int(rk["window_days"]), "n": n, "first": rk["first"], "last": rk["last"],
                    # v4.282: keyed "<h>|<m>" with %g so the page's String(row.m) matches ("60|1", "60|0.975")
                    "stats": {"%d|%g" % (k[0], k[1]): {"lo": v["lo"], "hi": v["hi"], "n": v["n"], "pct": v["pct"]}

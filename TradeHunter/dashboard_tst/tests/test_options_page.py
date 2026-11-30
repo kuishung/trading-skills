@@ -1804,9 +1804,12 @@ def test_the_interpolated_surface_ranks_each_cell_in_its_own_stored_history(clie
 
     def fake_ranks(symbol, *, day, window_days, side="otm", root=None, values=None):
         seen.update(symbol=symbol, day=day, window_days=window_days, side=side, values=values)
-        return {"cells": {(60, 1.0): {"rank": 0.25, "lo": 30.0, "hi": 40.0, "n": 12, "pct": 0.2, "iv": 32.5},
-                          (60, 0.95): {"rank": 1.0, "lo": 30.0, "hi": 31.0, "n": 15, "pct": 1.0, "iv": 31.0}},
-                "day": day, "window_days": window_days, "first": "2025-10-08", "last": "2026-10-06"}
+        cells = {(60, 1.0): {"rank": 0.25, "lo": 30.0, "hi": 40.0, "n": 12, "pct": 0.2, "iv": 32.5},
+                 (60, 0.95): {"rank": 1.0, "lo": 30.0, "hi": 31.0, "n": 15, "pct": 1.0, "iv": 31.0}}
+        for m in (0.9, 0.975, 1.025, 1.1):                   # 6 of the 7 valued cells ranked (1.05 left out)
+            cells[(60, m)] = {"rank": 0.5, "lo": 30.0, "hi": 32.0, "n": 11, "pct": 0.5, "iv": 31.0}
+        return {"cells": cells, "day": day, "window_days": window_days, "first": "2025-10-08", "last": "2026-10-06",
+                "sessions": 15, "need": 10}
 
     monkeypatch.setattr(vol_cm_store, "ranks", fake_ranks)
     j = client.get("/options/api/surface/cm", params={"symbol": "AAPL", "window": "90"}).json()
@@ -1816,7 +1819,7 @@ def test_the_interpolated_surface_ranks_each_cell_in_its_own_stored_history(clie
     rows_ = [r["m"] for r in j["rows"]]
     assert j["ranks"][rows_.index(1.0)][1] == 0.25 and j["ranks"][rows_.index(0.95)][1] == 1.0
     assert j["ranks"][rows_.index(1.05)][1] is None and j["ranks"][rows_.index(1.0)][0] is None
-    assert j["rank_meta"]["src"] == "store" and j["rank_meta"]["window_days"] == 90 and j["rank_meta"]["n"] == 2
+    assert j["rank_meta"]["src"] == "store" and j["rank_meta"]["window_days"] == 90 and j["rank_meta"]["n"] == 6
     assert j["rank_meta"]["first"] == "2025-10-08" and j["rank_meta"]["stats"]["60|1"] == {"lo": 30.0, "hi": 40.0, "n": 12, "pct": 0.2}
     assert "60|0.95" in j["rank_meta"]["stats"]                      # v4.282: %g keys, as the page's String(row.m)
     k = client.get("/options/api/surface/cm", params={"symbol": "AAPL", "rows": "strike"}).json()
@@ -1830,6 +1833,18 @@ def test_the_interpolated_surface_ranks_each_cell_in_its_own_stored_history(clie
     monkeypatch.setattr(vol_cm_store, "ranks", boom)
     j = client.get("/options/api/surface/cm", params={"symbol": "AAPL"}).json()
     assert j["ok"] is True and j["ranks"] is None                                                   # a bad file never breaks the surface
+
+    # v4.283: a stored window too short for a rank on most cells (the lane still backfilling) keeps the within-surface
+    # colouring instead of greying every tile - src "surface", short, with the sessions stored and the sessions needed
+    def short_ranks(symbol, *, day, window_days, side="otm", root=None, values=None):
+        return {"cells": {(60, 1.0): {"rank": 0.5, "lo": 30.0, "hi": 40.0, "n": 12, "pct": 0.5, "iv": 35.0}},
+                "day": day, "window_days": window_days, "first": "2026-10-01", "last": "2026-10-06", "sessions": 4, "need": 10}
+
+    monkeypatch.setattr(vol_cm_store, "ranks", short_ranks)
+    j = client.get("/options/api/surface/cm", params={"symbol": "AAPL"}).json()
+    assert j["ok"] is True and j["ranks"] is None
+    assert j["rank_meta"]["src"] == "surface" and j["rank_meta"]["short"] is True and j["rank_meta"]["sessions"] == 4 and j["rank_meta"]["need"] == 10
+    assert "j.rank_meta.short" in client.get("/options", params={"tab": "cm"}).text
 
 
 def test_the_page_has_the_two_tabs_and_the_horizons(client, fake):

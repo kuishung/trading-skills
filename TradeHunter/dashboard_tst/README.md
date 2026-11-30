@@ -227,6 +227,19 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-11-30 - v4.283: Interpolated surface - the tiles keep their colour while the stored window is still filling
+
+The user: *"the interpolated vol surface will not show the colour in tiles?"* While the TST-CM-History lane is
+backfilling, a ticker is "stored" with only its newest few sessions; a rank needs 10 sessions, so no cell had one and
+every tile went grey - worse than before the store.
+
+- `routes/options_page.py` (`_cm_ranks`): when fewer than half of the valued cells can be ranked, the answer is
+  `rank_meta.src = "surface"` with `short: true`, `sessions` (stored in the window) and `need` (10), and `ranks` None -
+  the within-surface colouring of v4.172 stays until the window is in. `vol_cm_store.ranks` reports `sessions` / `need`.
+- `templates/options.html`: the legend's tooltip and the heading's working say "the stored history holds N sessions so
+  far; 10 are needed" in that case. The hover card's own-history block (v4.282) is unaffected: it shows whatever the
+  store holds.
+
 ### 2026-11-30 - v4.282: Interpolated surface - the hover card's position bar at once (from the stored stats), the chart when the series lands
 
 The user (the listed tab's card beside it): *"i still need the progress bar in the interpolated vol surface when hover
