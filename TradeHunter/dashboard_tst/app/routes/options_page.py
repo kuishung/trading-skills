@@ -1402,14 +1402,25 @@ def options_home(request: Request, user: User = Depends(require_user)):
 
 
 @router.get("/finder-chart", response_class=HTMLResponse)
-def options_finder_chart(request: Request, symbol: str = "", user: User = Depends(require_user)):
+def options_finder_chart(request: Request, symbol: str = "", entry: str = "", target: str = "", worst: str = "",
+                         setup: str = "", user: User = Depends(require_user)):
     """v4.277 (user: "is it possible to open the chart in separate windows and adjust it"): the Option Finder's
     price chart in its own chromeless window. It draws the ticker's daily candles (``/matp/<sym>/prices``) with
     the Entry / Target / Worst lines, takes its prices from the finder page over a same-origin BroadcastChannel
     ("th_of_chart") and sends a dragged line back, so the bar and the ranking in the main window follow. It
     follows the ticker the finder shows; without a finder page open it says so."""
     sym = (symbol or "").strip().upper()
-    return templates.TemplateResponse(request, "options_finder_chart.html", {"user": user, "chromeless": True, "symbol": sym})
+    # v4.302: opened for a SHARED SETUP (the Discussions page's "Chart" button): the Entry / Target / Worst come in
+    # the query and the window draws them itself - no finder page needed, and the finder's broadcasts are ignored
+    preset = None
+    try:
+        vals = {k: float(v) for k, v in (("entry", entry), ("target", target), ("worst", worst)) if v}
+        if vals.get("entry", 0) > 0:
+            preset = {"sym": sym, "setup": (setup or "").strip()[:20], **vals}
+    except ValueError:
+        preset = None
+    return templates.TemplateResponse(request, "options_finder_chart.html",
+                                      {"user": user, "chromeless": True, "symbol": sym, "preset": preset})
 
 
 @router.get("/rr", response_class=HTMLResponse)

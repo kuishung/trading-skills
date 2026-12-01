@@ -227,6 +227,26 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-01 - v4.302: Discussions - an admin deletes a thread; the setup's chart in a new window
+
+The user: *"in the discussion menu 1. admin can delete a thread 2. we need a button to open the chart of the setup
+in new window."*
+
+- **Delete the thread** (administrators only, in the thread's ⋮ menu, with a confirm): `POST /discussions/{id}/delete`
+  → `services/discussions.delete` removes the discussion and its contributions, the photos kept for it on disk,
+  unhooks an option setup that pointed at it (the setup stays), and deletes the **Discord thread**
+  (`discord.delete_thread`, `DELETE /channels/{id}`, Manage Threads) and the **Telegram forum topic**
+  (`telegram.delete_forum_topic`, `deleteForumTopic`, Manage Topics) - each soft-fail. Moderators keep close / reopen.
+- **Chart ↗** on an option-setup discussion (`setup_chart_url` from `option_studies.chart_url`): opens
+  `/options/finder-chart?symbol=&setup=&entry=&target=&worst=` in a new window. The chart window (v4.302) takes
+  those from the query (`preset`) and draws the setup's Entry / Target / Worst itself - no finder page needed; the
+  finder's broadcasts are ignored there and a dragged line moves in that window only. Its note says "shared setup #n".
+- Tests: `test_discussions` (the button, the window's preset, a moderator refused, the admin's delete and what it
+  reaches).
+- Also (user: *"in option page, the ticket column box when select the edge is covered"*): the Volatility Surface's
+  left control pane (`#volCtlPane`) gives its fields room beside the scrollbar (`pr-2`, `pl-0.5`) and draws the
+  focus ring inside the box, so the Ticker box's edge is no longer clipped when selected.
+
 ### 2026-12-01 - v4.301: Curated leaves the menu bar
 
 The user: *"since we already have the discussion, we can remove the curated menu"*. `app/menus.py`: the `curated` entry

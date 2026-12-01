@@ -115,6 +115,23 @@ def create_study_thread(name: str, embed: dict | None = None, image: bytes | Non
         return None
 
 
+def delete_thread(thread_id: str | None) -> bool | None:
+    """v4.302 (an admin deletes a discussion): delete the thread on Discord too (``DELETE /channels/{id}``; the bot
+    needs Manage Threads). True when Discord answered 2xx, False when it refused, None when nothing was tried (no
+    bot, no id). Never raises."""
+    if not (bot_configured() and thread_id):
+        return None
+    try:
+        r = httpx.delete(f"{_API}/channels/{thread_id}", headers=_bot_headers(), timeout=8.0)
+        if r.status_code // 100 != 2:
+            log.warning("discord delete-thread non-2xx: %s %s", r.status_code, (r.text or "")[:200])
+            return False
+        return True
+    except Exception as e:  # noqa: BLE001 — soft-fail
+        log.warning("discord delete-thread error: %s", e)
+        return False
+
+
 def post_thread_message(thread_id: str, content: str, reply_to: str | None = None) -> bool:
     """Post a plain message into a thread (the bot speaks on a member's behalf,
     so web chat mirrors into Discord). Returns True on a 2xx. Needs Send Messages

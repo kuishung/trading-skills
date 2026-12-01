@@ -336,6 +336,53 @@ def _soon(minutes: int) -> str:
     return (_dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(minutes=minutes)).strftime("%Y-%m-%d %H:%M:%S")
 
 
+def test_an_admin_deletes_a_thread_and_an_option_discussion_has_a_chart_button(db, mod, fake_chats, monkeypatch, engine):  # noqa: F811
+    """v4.302 (the user: "admin can delete a thread"; "we need a button to open the chart of the setup in new window")."""
+    deleted = []
+    monkeypatch.setattr(discord, "delete_thread", lambda tid: (deleted.append(tid) or True))
+    s = models.OptionStudy(symbol="NVDA", expiry="2027-01-15", right="C", strike=200.0, spot=152.55, entry=152.55,
+                           target=170.0, worst=140.0, mode="expiry", created_by=mod.id)
+    db.add(s)
+    db.commit()
+    d = discussions.open_discussion(db, kind="option", ref=str(s.id), title="NVDA 200C", body="x", user=mod,
+                                    channels=("discord", "telegram"))
+    s.discussion_id = d.id
+    db.commit()
+    admin = models.User(email="root@local.test", display_name="Root", role=models.ROLE_ADMIN, status=models.APPROVED,
+                        created_at=_dt.datetime(2026, 1, 2, tzinfo=_dt.timezone.utc))
+    db.add(admin)
+    db.commit()
+    did, sid, mod_id, admin_id = d.id, s.id, mod.id, admin.id
+    # the moderator sees the Chart button (the setup's prices in the window's query) but no delete entry
+    c = _client(engine, mod_id)
+    try:
+        page = c.get("/discussions", params={"id": did}).text
+        assert "Chart &#8599;" in page                                        # the URL is JSON in onclick: & is &
+        assert r"/options/finder-chart?symbol=NVDA\u0026setup=%d\u0026entry=152.55\u0026target=170.00\u0026worst=140.00" % sid in page
+        assert "Delete the thread" not in page
+        assert c.post("/discussions/%d/delete" % did, follow_redirects=False).status_code == 403
+        # the window itself draws the preset
+        w = c.get("/options/finder-chart", params={"symbol": "NVDA", "setup": str(sid), "entry": "152.55", "target": "170", "worst": "140"}).text
+        assert '"entry": 152.55' in w and '"setup": "%d"' % sid in w and "S.fixed" in w
+    finally:
+        c.app.dependency_overrides.clear()
+    # the admin deletes it: the row, its messages, the Discord thread and the Telegram topic go; the setup stays
+    c = _client(engine, admin_id)
+    try:
+        page = c.get("/discussions", params={"id": did}).text
+        assert "Delete the thread" in page and 'action="/discussions/%d/delete"' % did in page
+        r = c.post("/discussions/%d/delete" % did, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/discussions?status=all"
+    finally:
+        c.app.dependency_overrides.clear()
+    db.expunge_all()
+    assert db.get(models.Discussion, did) is None
+    assert db.query(models.Contribution).filter_by(discussion_id=did).count() == 0
+    assert db.get(models.OptionStudy, sid).discussion_id is None
+    assert deleted == ["th1"]
+    assert fake_chats["tg"][-1][0] == "deleteForumTopic" and fake_chats["tg"][-1][1]["message_thread_id"] == 55
+
+
 def test_discord_sync_keeps_an_image_attachment(db, mod, fake_chats, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(discussions, "MEDIA_DIR", tmp_path / "media")
     monkeypatch.setattr(discord, "fetch_attachment", lambda url, **kw: b"\x89PNGbytes" if "cdn" in url else None)

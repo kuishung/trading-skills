@@ -102,6 +102,18 @@ def _expiry_words(exp: str | None) -> str:
         return exp or "-"
 
 
+def chart_url(s: OptionStudy) -> str:
+    """v4.302 (user: "a button to open the chart of the setup in new window"): the Option Finder chart window
+    pre-set with this setup's Entry / Target / Worst (``options_finder_chart`` reads them from the query), so it
+    draws the setup without the finder page open."""
+    q = {"symbol": s.symbol, "setup": str(s.id)}
+    for k in ("entry", "target", "worst"):
+        v = getattr(s, k, None)
+        if v is not None and v > 0:
+            q[k] = f"{float(v):.2f}"
+    return "/options/finder-chart?" + "&".join(f"{k}={v}" for k, v in q.items())
+
+
 def title_of(s: OptionStudy) -> str:
     return f"{s.symbol} {strike_text(s.strike)} {'put' if s.right == 'P' else 'call'} {_expiry_words(s.expiry)}"
 

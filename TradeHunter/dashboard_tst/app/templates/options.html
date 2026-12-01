@@ -58,6 +58,7 @@
   .scr-admin { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
   /* v4.139: the volatility surface grid (strikes down, expiries across) and its form */
   .vol-f { display: flex; flex-direction: column; gap: .2rem; font-size: 11px; color: var(--tv-muted); }
+  #volCtlPane input:focus-visible, #volCtlPane select:focus-visible { box-shadow: inset 0 0 0 2px rgba(41,98,255,0.55); }   /* v4.302 */
   /* v4.162: the controls stack in the left panel, each the panel's full width */
   .vol-aside .vol-f select, .vol-aside .vol-f input { width: 100%; }
   .vol-aside .scr-check { font-size: 11px; color: var(--tv-muted); display: flex; align-items: center; gap: .35rem; }
@@ -502,7 +503,9 @@
     <div id="volSplit" role="separator" aria-orientation="horizontal" tabindex="0"
          title="Drag to give the watchlist more or less room (double-click: back to the default)"
          class="hidden lg:block shrink-0 h-1.5 my-0.5 cursor-row-resize rounded bg-slate-800 hover:bg-emerald-600/60 transition-colors"></div>
-    <div id="volCtlPane" class="flex flex-col gap-3 min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
+    {# v4.302 (user: "the ticker column box when select the edge is covered"): room for the focus ring beside the
+       pane's scrollbar, and the ring drawn INSIDE the box here (base.html draws it outside), so no edge is clipped #}
+    <div id="volCtlPane" class="flex flex-col gap-3 min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-2 pl-0.5">
     <form id="volForm" class="flex flex-col gap-2 text-xs" autocomplete="off">
       <label class="vol-f">Ticker
         <input id="volSym" type="text" maxlength="12" placeholder="AAPL" class="px-2 py-1 w-full uppercase"

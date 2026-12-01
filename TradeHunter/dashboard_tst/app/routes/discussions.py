@@ -21,9 +21,10 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import DISCUSSION_KINDS, Discussion, User
-from ..security import require_moderator, require_user
+from ..models import DISCUSSION_KINDS, Discussion, OptionStudy, User
+from ..security import require_admin, require_moderator, require_user
 from ..services import discord, discussions, telegram
+from ..services import option_studies as option_studies_svc
 
 router = APIRouter(prefix="/discussions", tags=["discussions"])
 templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent.parent / "templates"))
@@ -76,8 +77,14 @@ def discussions_home(request: Request, kind: str = "", status: str = "open", id:
         r.last_me = bool(last and last.user_id == user.id)      # my own last message is never "unread"
         r.last_at_iso = (last.posted_at.strftime("%Y-%m-%dT%H:%M:%SZ") if last and last.posted_at else "")
     sel = db.get(Discussion, id) if id else (rows[0] if rows else None)
+    # v4.302: an option-setup discussion gets a "Chart" button - the setup's chart in its own window
+    setup_chart_url = None
+    if sel is not None and sel.kind == "option" and (sel.ref or "").isdigit():
+        study = db.get(OptionStudy, int(sel.ref))
+        if study is not None:
+            setup_chart_url = option_studies_svc.chart_url(study)
     ctx = {
-        "user": user, "rows": rows, "sel": sel, "kind": kind, "status": status,
+        "user": user, "rows": rows, "sel": sel, "kind": kind, "status": status, "setup_chart_url": setup_chart_url,
         "kinds": [(k, discussions.KIND_LABELS[k]) for k in DISCUSSION_KINDS], "kind_labels": discussions.KIND_LABELS,
         "statuses": STATUSES, "links_of": discussions.links, "subject_url_of": discussions.subject_url,
         "discord_ready": discord.bot_configured(), "telegram_ready": bool(telegram.configured() and telegram.group_id()),
@@ -176,6 +183,16 @@ def discussion_reopen(did: int, user: User = Depends(require_moderator), db: Ses
     if d is not None:
         discussions.reopen(db, d)
     return RedirectResponse(f"/discussions?id={did}", status_code=303)
+
+
+@router.post("/{did}/delete")
+def discussion_delete(did: int, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """v4.302 (user: "admin can delete a thread"): administrators only. The discussion, its messages and photos go;
+    the Discord thread and the Telegram topic are deleted too when the bots can (soft-fail)."""
+    d = db.get(Discussion, did)
+    if d is not None:
+        discussions.delete(db, d)
+    return RedirectResponse("/discussions?status=all", status_code=303)
 
 
 @router.post("/{did}/sync", response_class=HTMLResponse)

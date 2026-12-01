@@ -228,6 +228,20 @@ def create_forum_topic(chat_id: str, name: str) -> str:
     return str(tid)
 
 
+def delete_forum_topic(chat_id: str | None, topic_id: str | None) -> bool | None:
+    """v4.302 (an admin deletes a discussion): delete the topic in the group too (``deleteForumTopic``; the bot must
+    be an administrator with Manage Topics). True when Telegram said ok, False when it refused, None when nothing
+    was tried (no token, no ids). Never raises."""
+    if not (configured() and chat_id and topic_id):
+        return None
+    try:
+        out = _api("deleteForumTopic", {"chat_id": str(chat_id), "message_thread_id": int(topic_id)})
+        return bool(out.get("ok", True))
+    except Exception as e:  # noqa: BLE001 - the group may already have lost the topic
+        log.warning("telegram deleteForumTopic: %s", e)
+        return False
+
+
 def get_updates(offset: int | None, *, timeout: int = 20) -> list[dict]:
     """Long-poll the bot's updates (messages only). ONE poller per token - the Bot API answers
     409 to a second one - so only the discussions sync calls this. Raises ``TelegramError``."""

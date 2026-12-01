@@ -32,7 +32,13 @@
   var $ = function (id) { return document.getElementById(id); };
   var LIB = 'https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js';
   var SYM = {{ symbol|tojson }};
-  var S = {sym: SYM, inst: null, loaded: null, state: null, bc: null, heard: false};
+  var PRESET = {{ (preset if preset is defined else None)|tojson }};   // v4.302: a shared setup's prices, else null
+  var S = {sym: SYM, inst: null, loaded: null, state: null, bc: null, heard: false, fixed: !!PRESET};
+  if (PRESET) {                                        // the lines are the setup's own; a drag moves them here only
+    S.state = {sym: SYM, spot: PRESET.entry, entry: PRESET.entry, target: PRESET.target || 0, worst: PRESET.worst || 0,
+               lock: false, levels: {}};
+    S.heard = true;
+  }
   function money(v) { return v == null || !(v > 0) ? '-' : (v >= 1000 ? v.toLocaleString(undefined, {maximumFractionDigits: 2}) : v.toFixed(2)); }
   function pct(v, s) { return v > 0 && s > 0 ? ((v - s) / s * 100 >= 0 ? '+' : '') + ((v - s) / s * 100).toFixed(1) + '%' : ''; }
   function paintPrices() {
@@ -64,7 +70,7 @@
       .catch(function () { $('fcNote').textContent = 'the bars could not be loaded'; });
   }
   function onState(st) {
-    if (!st || !st.sym) return;
+    if (!st || !st.sym || S.fixed) return;             // v4.302: a setup window keeps its own prices
     S.heard = true;
     if (st.sym !== S.sym) loadBars(st.sym);        // follow the ticker the finder shows
     S.state = st;
@@ -73,9 +79,13 @@
   }
   THFinderChart.load(LIB).then(function () {
     S.inst = new THFinderChart($('fcChart'), {
-      onDrag: function (k, price) { send({type: 'of-set', sym: S.sym, k: k, price: price}); },
+      onDrag: function (k, price) {
+        if (S.fixed) { S.state[k] = price; paintPrices(); S.inst.setPrices(S.state); return; }   // v4.302
+        send({type: 'of-set', sym: S.sym, k: k, price: price});
+      },
       onUnlock: function () { if (S.state) { S.state.lock = false; paintPrices(); } },
     });
+    if (PRESET) { paintPrices(); $('fcNote').textContent = 'shared setup' + (PRESET.setup ? ' #' + PRESET.setup : '') + ' - the lines are its Entry / Target / Worst'; }
     if ('BroadcastChannel' in window) {
       S.bc = new BroadcastChannel('th_of_chart');
       S.bc.onmessage = function (ev) { var m = ev.data || {}; if (m.type === 'of-state') onState(m); };
@@ -85,6 +95,7 @@
     }
     if (S.sym) loadBars(S.sym);
     setTimeout(function () {
+      if (PRESET) return;
       if (!S.heard) $('fcNote').textContent = (S.sym || 'the ticker') + ' - open the Option Finder in the main window for this ticker: the lines appear and follow it';
     }, 2500);
   }).catch(function () { $('fcNote').textContent = 'the chart library did not load'; });

@@ -217,6 +217,30 @@ def reopen(db: Session, d: Discussion) -> None:
     db.commit()
 
 
+def delete(db: Session, d: Discussion) -> dict:
+    """v4.302 (user: "admin can delete a thread"): the discussion and every contribution go, the photos kept for
+    it are removed from disk, an option setup that pointed at it is unhooked (the setup itself stays), and the
+    Discord thread and the Telegram topic are deleted as well - each soft-fail, reported in the result as
+    ``{"discord": True | False | None, "telegram": ...}`` (None = nothing was tried)."""
+    from ..models import OptionStudy  # noqa: PLC0415 - models import this module's neighbours
+
+    out = {"discord": discord.delete_thread(d.discord_thread_id),
+           "telegram": telegram.delete_forum_topic(d.telegram_chat_id, d.telegram_topic_id)}
+    for c in list(d.contributions):
+        if c.media:
+            p = media_path(c.media)
+            if p is not None:
+                try:
+                    p.unlink(missing_ok=True)
+                except OSError:
+                    pass
+    for s in db.query(OptionStudy).filter(OptionStudy.discussion_id == d.id).all():
+        s.discussion_id = None
+    db.delete(d)
+    db.commit()
+    return out
+
+
 # ─────────────────────────────────────── posting ───────────────────────────────────────
 
 def post(db: Session, d: Discussion, text: str, user: User | None, *, reply_to: int | None = None) -> Contribution | None:

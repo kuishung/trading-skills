@@ -108,6 +108,12 @@
             {% if sel.status != 'open' %}<span class="px-1.5 rounded bg-slate-800 text-slate-400">closed</span>{% endif %}
           </div>
         </div>
+        {% if setup_chart_url %}
+        {# v4.302 (user: "we need a button to open the chart of the setup in new window") #}
+        <button type="button" onclick="window.open({{ setup_chart_url|tojson }}, 'th_setup_chart_{{ sel.id }}', 'width=1100,height=720')"
+                class="shrink-0 text-[12px] px-2.5 py-1 rounded-full border border-slate-700 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 transition"
+                title="The setup's chart with its Entry / Target / Worst lines, in a new window">Chart &#8599;</button>
+        {% endif %}
         {% if user.can_moderate %}
         <details class="dsh-menu relative shrink-0">
           <summary class="list-none cursor-pointer w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:bg-slate-800/60 hover:text-slate-200 text-xl leading-none" title="More">&#8942;</summary>
@@ -119,6 +125,13 @@
             <form method="post" action="/discussions/{{ sel.id }}/close"><button class="w-full text-left px-3 py-1.5 text-rose-300 hover:bg-slate-800/70">Close the discussion</button></form>
             {% else %}
             <form method="post" action="/discussions/{{ sel.id }}/reopen"><button class="w-full text-left px-3 py-1.5 text-emerald-300 hover:bg-slate-800/70">Reopen the discussion</button></form>
+            {% endif %}
+            {% if user.is_admin %}
+            {# v4.302 (user: "admin can delete a thread") #}
+            <form method="post" action="/discussions/{{ sel.id }}/delete"
+                  onsubmit="return confirm('Delete this thread for good? Its messages and photos go, and the Discord thread and the Telegram topic are deleted too.')">
+              <button class="w-full text-left px-3 py-1.5 text-rose-400 hover:bg-slate-800/70 border-t border-slate-800 mt-1 pt-2">Delete the thread</button>
+            </form>
             {% endif %}
           </div>
         </details>
