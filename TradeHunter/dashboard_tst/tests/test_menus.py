@@ -31,3 +31,19 @@ def test_the_industry_page_opens(engine, user):
     finally:
         app.dependency_overrides.clear()
     assert r.status_code == 200 and ">Industry</h1>" in r.text and "Sector Rotation" in r.text
+
+
+def test_curated_is_off_the_nav_but_its_page_and_grants_still_work(engine, user):
+    """v4.301 (user: "since we already have the discussion, we can remove the curated menu")."""
+    from types import SimpleNamespace
+    from app.main import app
+    from tests.test_options_page import _client
+    admin = SimpleNamespace(role="admin", menu_access=None)
+    assert "/curated" not in [e.get("href") for e in menus.nav_for(admin)]
+    assert "curated" in menus.HIDDEN_KEYS and "curated" in menus.ALL_KEYS and menus.LABELS["curated"] == "Curated"
+    assert menus.user_can(SimpleNamespace(role="member", menu_access=["portfolio"], can_moderate=False), "curated")   # the legacy grant
+    try:
+        r = _client(engine, user.id).get("/curated")
+    finally:
+        app.dependency_overrides.clear()
+    assert r.status_code == 200

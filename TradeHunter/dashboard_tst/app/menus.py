@@ -38,8 +38,12 @@ MENUS = [
     ("sector",           "Sector Rotation",   None, "/sector"),
     ("matp",             "Watchlist",         None, "/matp"),
     # Curated — each member's own dated calls (entry/stop/target), judged from
-    # price history. Replaced the Portfolio placeholder 2026-09-07 (user).
-    ("curated",          "Curated",           None, "/curated"),
+    # price history. Replaced the Portfolio placeholder 2026-09-07 (user). OFF the nav
+    # since v4.301 (2026-12-01, user: "since we already have the discussion, we can
+    # remove the curated menu"): the key stays in HIDDEN_KEYS, so the page, the chart's
+    # "Curated" button, the setup editor's "Curate setup" and the shared-setup links
+    # (/setups/option/<id>) keep working, and every grant stays valid. To bring it back:
+    #   ("curated",          "Curated",           None, "/curated"),
     # Discussions - v4.275 (DISCUSSIONS_DESIGN.md): a thread per subject on Discord / Telegram, the members'
     # contributions read back. The structure first; which subjects open one automatically is left to decide.
     ("discussions",      "Discussions",       None, "/discussions"),
@@ -83,7 +87,8 @@ OFF_NAV_KEYS = ["ivscan", "spreads", "positions"]          # v4.242: macro + com
 # (the OLD Portfolio placeholder became Curated on 2026-09-07), so reusing that key
 # would hand this page's grants to Curated. The nav's exit-line badge poll
 # (base.html, /portfolio/badge) renders only while this entry is in MENUS.
-HIDDEN_KEYS = OFF_NAV_KEYS + ["company", "studies", "strategy", "patterns", "calc"]   # calc: v4.218, page removed
+HIDDEN_KEYS = OFF_NAV_KEYS + ["company", "studies", "strategy", "patterns", "calc",   # calc: v4.218, page removed
+                              "curated"]                                               # curated: v4.301, off the nav
 # Where an approved user lands after sign-in (user, 2026-09-07: "on login go to
 # calendar by default"). Kept here rather than hard-coded at each redirect site so
 # the three of them (index, password login, OAuth callback) cannot drift apart.
@@ -97,7 +102,7 @@ ALL_KEYS = [m[0] for m in MENUS] + HIDDEN_KEYS
 LEGACY_KEYS = {"portfolio": "curated"}
 LABELS = {m[0]: m[1] for m in MENUS}
 LABELS.update({"ivscan": "IV Rank",
-               "spreads": "Spread", "positions": "Positions", "calc": "Calculator"})
+               "spreads": "Spread", "positions": "Positions", "calc": "Calculator", "curated": "Curated"})
 
 
 def allowed_keys(user: User) -> set:

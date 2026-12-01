@@ -227,6 +227,14 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-01 - v4.301: Curated leaves the menu bar
+
+The user: *"since we already have the discussion, we can remove the curated menu"*. `app/menus.py`: the `curated` entry
+moves from `MENUS` to `HIDDEN_KEYS` - the same treatment as the 2026-10-01 removals - so the page stays reachable by
+URL and by its in-page links (the Watchlist chart's "Curated" button, the setup editor's "Curate setup", the shared
+option-setup links `/setups/option/<id>`), every stored grant (and the legacy "portfolio" one) stays valid, and the
+admin's grant list still labels it "Curated". Test: `test_menus`.
+
 ### 2026-12-01 - v4.300: the credit badge leaves the nav pill
 
 The user: *"with the credit shown in the dropdown, you can remove the credit next to the nous hermes"*. `_agent_pill.html`
