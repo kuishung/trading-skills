@@ -2390,7 +2390,16 @@ def test_the_finder_chart_window_and_the_shared_chart_script(client, fake):
                    "if (k === 'entry' && self.lock && self.opts.onUnlock) self.opts.onUnlock();",
                    "if (self.opts.onDrag) self.opts.onDrag(k, p);", "else if (e.key === 'Escape') { e.preventDefault(); self._closeEditor(); }",
                    # the drag's pointer capture swallows the browser's dblclick: a second press on the same line within 400 ms opens the box
-                   "if (last && last.k === k && now - last.at < 400 && Math.abs(last.y - this._y(ev)) < 8) {"):
+                   "if (last && last.k === k && now - last.at < 400 && Math.abs(last.y - this._y(ev)) < 8) {",
+                   # v4.293 (user: "when double click on entry, i need to be able to click a button to make the SL to be 1ATR"):
+                   # the Entry's and the Worst's box carry the button; the stop goes one ATR(14) from the Entry through onDrag
+                   "if (k === 'entry' || k === 'worst') {", "btn.className = 'th-ofc-atr'; btn.textContent = 'SL = 1 ATR';",
+                   "self._stopAtAtr(k === 'entry' ? parseFloat(inp.value) : 0, 1);",
+                   "FinderChart.prototype._lastAtr = function ()", "FinderChart.prototype._stopAtAtr = function (typedEntry, mult)",
+                   "var long = !(this.prices.target > 0) || !(this.prices.entry > 0) || this.prices.target >= this.prices.entry;",
+                   "var worst = Math.round((long ? entry - mult * a : entry + mult * a) * 100) / 100;",
+                   "if (this.opts.onDrag) this.opts.onDrag('worst', worst);",
+                   "['pointerdown', 'mousedown'].forEach(function (t) { btn.addEventListener(t, function (e) { e.preventDefault(); e.stopPropagation(); }); });"):
         assert needle in js.text, needle
     assert "OFC.inst.setEarnings((j && j.earnings) || [], j && j.next_earnings);" in client.get("/options").text
     assert "S.inst.setEarnings((j && j.earnings) || [], j && j.next_earnings);" in html

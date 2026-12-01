@@ -227,6 +227,18 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-01 - v4.293: Option Finder chart - "SL = 1 ATR" in the Entry's price box
+
+The user: *"in the option finder chart when double click on entry, i need to be able to click a button to make the SL
+to be 1ATR"*. The price box a double-click opens on the **Entry** line (and on the **Worst** line) now carries a
+**SL = 1 ATR** button (`static/of_chart.js`): it puts the Worst case - the stop - one ATR(14) of the last bar from the
+Entry, below it for a long (the Target above the Entry, the finder's buy-a-call case), above it otherwise, rounded
+to the cent, and sends it through `onDrag` exactly as a drag of the Worst line would (the finder page's own checks
+and re-ranking run; in the chart's own window it travels over the BroadcastChannel). An Entry typed in the box
+before the click is applied first (unlocking the Entry, as a drag does) and is the Entry the stop is measured from.
+The button's tooltip shows the ATR value; with fewer than 15 bars it is greyed out and says so. The ATR is the
+chart's own `atr()` (Wilder's, v4.286), the one the legend shows. Test: `test_options_page` (needles).
+
 ### 2026-12-01 - v4.292: candles in TradingView's green and red
 
 The user: *"the candle colour used in the chart is not the same with the tradingview red and green, please make the

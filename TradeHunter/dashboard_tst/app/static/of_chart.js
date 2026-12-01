@@ -21,6 +21,10 @@
  *   THFinderChart.load(libUrl).then(function () { c.setBars(bars); c.setPrices({entry, target, worst, lock, levels}); });
  *
  * lock = true means the entry follows the last price (drawn dashed); a drag on it calls onUnlock first.
+ * v4.293 (user: "when double click on entry, i need to be able to click a button to make the SL to be 1ATR"): the
+ * Entry's and the Worst's price box carry a "SL = 1 ATR" button that puts the Worst case (the stop) one ATR(14) of
+ * the last bar from the Entry - below it for a long (the Target above the Entry), above it otherwise - through
+ * onDrag, as a drag would; an Entry typed in the box first counts as the Entry.
  * The price scale always includes the three lines, so a far target never falls off the chart.
  */
 (function () {
@@ -255,6 +259,27 @@
     inp.style.cssText = 'width:84px;padding:1px 4px;border-radius:3px;border:1px solid #334155;background:#1e293b;color:#f8fafc;font-size:11px;font-variant-numeric:tabular-nums';
     inp.title = 'Type the ' + WORDS[k] + ' price - Enter applies, Esc cancels';
     box.appendChild(inp);
+    if (k === 'entry' || k === 'worst') {                        // v4.293: the stop one ATR from the Entry, one click
+      var a = this._lastAtr();
+      var btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'th-ofc-atr'; btn.textContent = 'SL = 1 ATR';
+      btn.style.cssText = 'padding:1px 6px;border-radius:3px;border:1px solid ' + COLORS.worst + ';background:transparent;color:' +
+                          COLORS.worst + ';font-size:11px;cursor:pointer;white-space:nowrap';
+      if (a > 0) {
+        btn.title = 'Set the Worst case (the stop) one ATR(' + ATR_N + ') = ' + a.toFixed(2) + ' from the Entry' +
+                    (k === 'entry' ? ' (the price typed here, once applied)' : '');
+      } else {
+        btn.disabled = true; btn.style.opacity = '0.45'; btn.style.cursor = 'default';
+        btn.title = 'ATR(' + ATR_N + ') is not known yet - fewer than ' + (ATR_N + 1) + ' bars';
+      }
+      // a press on the button must not blur the input first (the blur closes the box before the click lands)
+      ['pointerdown', 'mousedown'].forEach(function (t) { btn.addEventListener(t, function (e) { e.preventDefault(); e.stopPropagation(); }); });
+      btn.addEventListener('click', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        self._stopAtAtr(k === 'entry' ? parseFloat(inp.value) : 0, 1);
+      });
+      box.appendChild(btn);
+    }
     inp.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') {
         e.preventDefault();
@@ -278,6 +303,33 @@
     if (this.editor && this.editor.parentNode) this.editor.parentNode.removeChild(this.editor);
     this.editor = null;
     delete this.el.dataset.editing;
+  };
+
+  // v4.293: ATR(14) of the last bar that has one (the newest bars always do once there are 15)
+  FinderChart.prototype._lastAtr = function () {
+    var a = this.ind && this.ind.atr;
+    if (!a) return null;
+    for (var i = a.length - 1; i >= 0; i--) if (a[i] != null && a[i] > 0) return a[i];
+    return null;
+  };
+  // v4.293: the Worst case (the stop) `mult` ATR(14) from the Entry: below it for a long (the Target above the
+  // Entry, or no Target yet), above it for a short. `typedEntry` > 0 is the Entry the member typed in the box and
+  // is applied first (unlocking the Entry, as a drag does); the stop goes out through onDrag like any drag.
+  FinderChart.prototype._stopAtAtr = function (typedEntry, mult) {
+    var a = this._lastAtr();
+    if (!(a > 0)) return;
+    var entry = typedEntry > 0 ? typedEntry : this.prices.entry;
+    if (!(entry > 0)) return;
+    // the side from the lines as they stand (the Target against the current Entry), not the Entry just typed
+    var long = !(this.prices.target > 0) || !(this.prices.entry > 0) || this.prices.target >= this.prices.entry;
+    var worst = Math.round((long ? entry - mult * a : entry + mult * a) * 100) / 100;
+    if (!(worst > 0)) return;
+    if (typedEntry > 0 && Math.abs(typedEntry - this.prices.entry) > 1e-9) {
+      if (this.lock && this.opts.onUnlock) this.opts.onUnlock();
+      if (this.opts.onDrag) this.opts.onDrag('entry', typedEntry);
+    }
+    if (this.opts.onDrag) this.opts.onDrag('worst', worst);
+    this._closeEditor();
   };
 
   FinderChart.prototype._vals = function () {
