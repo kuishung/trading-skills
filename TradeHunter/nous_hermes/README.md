@@ -224,6 +224,20 @@ recreate the cron job unless the schedule or delivery target changes.
 
 ## Changelog
 
+### 2026-12-01 — matp skill: the ad-hoc queue comes FIRST on every poll (HARD RULE)
+A collaborator's NVDA refresh sat queued for an hour while every ten-minute poll ended
+"ok": one poll claimed it and went quiet when its iterations ran out on the 144-ticker
+universe (TradeHunter v4.291 re-queued it after 20 min), and the next polls spent their
+budget on the leftover selective refresh that an earlier poll's own report had called
+"the one piece of work left for the next poll". `skills/markets/matp/SKILL.md` gains a
+"Poll order" section: heartbeat → `GET /api/refresh-queue` → claim any request within
+the first steps and work it to done / failed BEFORE `/api/matp-queue` or the selective
+set → only then the scheduled queue, sized to the run (a poll under ~10 minutes, at most
+~25 tickers at concurrency 2, so cron beats are not skipped - the 21:40 poll ran to 21:51
+and lost four) → never go silent on a claimed request (post `failed "ran out of
+iterations at K/N"`) → no "next poll" note outranks the ad-hoc queue. A re-queued
+request (its note says so) is treated like a new one. Redeploy with `bash install.sh`.
+
 ### 2026-12-01 — `heartbeat.sh` → **1.9.0**: the model credit and the last failed cron job ride the beat
 The MATP queue sat for 20 hours while every ten-minute poll died on DeepSeek's HTTP 402
 "Insufficient Balance" - and TradeHunter's pill stayed green, because the beat measures the

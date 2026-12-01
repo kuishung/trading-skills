@@ -45,6 +45,9 @@ Nothing on the scheduled run. If invoked ad-hoc for specific tickers
 2. **Queue poll** (frequent cron, ~10 min) — drain the collaborator-triggered
    ad-hoc requests. See "Ad-hoc refresh queue" below. This is what makes the
    "Request refresh" buttons on TradeHunter's MATP page actually do something.
+   **The ad-hoc requests come FIRST on every poll, before any scheduled or
+   selective work - see "Poll order" below. No leftover from an earlier poll
+   outranks them.**
 
 ---
 
@@ -90,6 +93,35 @@ curl -s -X POST "{TRADEHUNTER_URL}/api/agent/heartbeat" \
 (`agent` defaults to `nous_hermes`. Soft-fail: if the heartbeat POST errors, log
 it and carry on with the poll — it must never block the real work.)
 Expect `{"ok":true,"agent":"nous_hermes","received_at":"..."}`.
+
+## Poll order (HARD RULE, set 2026-12-01)
+On 2026-12-01 a collaborator's NVDA request sat **queued for an hour** while every
+ten-minute poll ended "ok": one poll claimed it and went quiet when its iterations ran
+out on the 144-ticker universe (TradeHunter re-queued it after 20 min), and the next
+polls spent their whole budget on the leftover selective refresh that an earlier
+poll's report had called "the one piece of work left for the next poll". A person was
+waiting on that request; the backlog was not. So, on **every** queue poll, in this
+order and nothing else first:
+
+1. **Heartbeat** (the section above).
+2. **`GET /api/refresh-queue`.** If it holds ANY request: **claim it within your first
+   few steps** (`matp_status.sh {id} running 0 N "..."`), then work it **to `done` or
+   `failed` before you touch `/api/matp-queue`, the selective set, or anything left
+   over from an earlier poll.** A ticker request is one ticker - minutes of work; a
+   filter request is its `symbols` list. Several requests: one after another, each
+   finished before the next is claimed.
+3. **Only then the scheduled queue** (`/api/matp-queue`, the selective set), with
+   whatever budget remains - and **sized to this run**: never start a batch you cannot
+   finish and push inside this poll (keep a poll under ~10 minutes - a batch of at most
+   ~25 tickers at concurrency 2 - so the next cron beat is not skipped; the poll at
+   21:40 ran until 21:51 and four beats were lost).
+4. **Never go silent on a claimed request.** If the budget is about to run out at K of
+   N, post `failed` with the note `"ran out of iterations at K/N"` - the member sees it
+   at once and can retry; a silent run only gets re-queued by TradeHunter 20 minutes
+   later, and after two such re-queues it is given up.
+5. **A note to "the next poll" never outranks step 2.** Leftover scheduled work is
+   picked up at step 3 of the next poll, after the ad-hoc queue has been read and
+   drained again.
 
 ## Ad-hoc refresh queue (frequent poll)
 Collaborators (moderators/admins) click "Request refresh" on TradeHunter's MATP
@@ -163,7 +195,9 @@ For each request:
    to 100%.)
 
 Idempotent: if the queue is empty, do nothing. TradeHunter de-dupes requests, so
-you'll never see two open requests for the same target.
+you'll never see two open requests for the same target. A request whose `note` says
+"re-queued automatically" (or "re-queued by <name>") is one an earlier poll claimed
+and never finished: treat it exactly like a new one - claim it first, finish it.
 
 ### Scheduled work — the DEDUPLICATED queue (use this; it is the token-saver)
 On the SAME poll, ask TradeHunter for the deduplicated list of tickers to compute:
