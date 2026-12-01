@@ -227,6 +227,16 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-01 - v4.296: Watchlist chart - "cal dd.mm.yyyy" under the MATP label
+
+The user: *"in the chart i also need know the MATP calculated when"* - *"make it cal xx.xx.xxxx below the MATP
+wordings in the chart"*. `_price_chart.html`: a small orange tag just under the MATP line, aligned with the "MATP"
+label on the price axis ("MATP 135.00" - the title lightweight-charts draws at the left of the line sits under the
+drawing rail, so the axis label is the wording the member sees), with the day the level was calculated in the
+member's local day (`chart_as_of`, the same stamp the legend's "calculated ..." shows). It follows the line through
+pan / zoom / resize and the price scale's own rescale, hides when the ticker has no MATP, and says today's date
+after a Run-MATP lands.
+
 ### 2026-12-01 - v4.295: TradingView's drawing tools on every candle chart (CHART_DRAWINGS_DESIGN.md)
 
 The user: *"i need the drawing tool in the chart, the same tool in tradingview"* - on **every candle chart**, with

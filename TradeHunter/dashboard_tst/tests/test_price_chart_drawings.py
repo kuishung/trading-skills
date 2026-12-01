@@ -39,3 +39,12 @@ def test_price_chart_others_layer_is_read_only():
     assert "ctx.globalAlpha = 0.5;" in src
     hit = src.split("function hit(x, y) {")[1].split("\n    }\n")[0]
     assert "others" not in hit
+
+
+def test_the_matp_calculation_day_sits_under_the_axis_label():
+    """v4.296 (the user: "make it cal xx.xx.xxxx below the MATP wordings in the chart")."""
+    html = TPL.read_text(encoding="utf-8")
+    for needle in ("calTag.className = 'matp-cal';", "return 'cal ' + p2(d.getDate()) + '.' + p2(d.getMonth() + 1) + '.' + d.getFullYear();",
+                   "var MATP_AS_OF = {{ (chart_as_of.strftime('%Y-%m-%dT%H:%M:%S') if (chart_as_of is defined and chart_as_of) else None)|tojson }};",
+                   "position:absolute;right:2px;", "calText = calWords(new Date().toISOString());"):
+        assert needle in html, needle

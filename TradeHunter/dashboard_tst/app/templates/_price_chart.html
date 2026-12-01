@@ -402,6 +402,8 @@
   var DEFAULT_MONTHS = WEEKLY ? 24 : 6;
   var matp = {{ chart_matp|tojson }};
   var mbp = {{ (chart_mbp if chart_mbp is not none else None)|tojson }};
+  // v4.296: when the MATP was calculated (naive UTC from the row), for the "cal dd.mm.yyyy" tag under the line's label
+  var MATP_AS_OF = {{ (chart_as_of.strftime('%Y-%m-%dT%H:%M:%S') if (chart_as_of is defined and chart_as_of) else None)|tojson }};
   var lastEarn = {{ (chart_earnings if chart_earnings else None)|tojson }};  // 'YYYY-MM-DD' or null
   var supp = {{ (chart_support if (chart_support is defined and chart_support is not none) else None)|tojson }};   // curator support level or null
   var resis = {{ (chart_resistance if (chart_resistance is defined and chart_resistance is not none) else None)|tojson }}; // curator resistance level or null
@@ -3074,6 +3076,41 @@
         mbpLine = mbp != null ? s.createPriceLine({ price: mbp, color: '#16a34a', lineWidth: 2, lineStyle: 2, axisLabelVisible: true, title: 'MBP' }) : null;
       }
       drawMatpLines();
+
+      // v4.296 (user: "in the chart i also need know the MATP calculated when ... make it cal xx.xx.xxxx below the
+      // MATP wordings in the chart"): a small orange tag just under the MATP line at the right edge, beneath the
+      // "MATP 135.00" label on the price axis (the title lightweight-charts draws at the LEFT of the line sits
+      // under the drawing rail, so the axis label is the wording the member sees), saying the day the level was
+      // calculated (the member's local day, dd.mm.yyyy). Re-placed on every pan / zoom / resize and on the price
+      // scale's own rescale (the pointermove, as the drawing overlay does); after a Run-MATP it says today's date.
+      var calTag = document.createElement('div');
+      calTag.className = 'matp-cal';
+      calTag.style.cssText = 'position:absolute;right:2px;z-index:3;pointer-events:none;display:none;white-space:nowrap;' +
+        'font:600 10px/1 ui-sans-serif,system-ui;color:#f97316;text-align:right;';
+      el.appendChild(calTag);
+      function calWords(iso) {
+        if (!iso) return '';
+        var d = new Date(/Z|[+-]\d\d:\d\d$/.test(iso) ? iso : iso + 'Z');
+        if (isNaN(d.getTime())) return '';
+        var p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+        return 'cal ' + p2(d.getDate()) + '.' + p2(d.getMonth() + 1) + '.' + d.getFullYear();
+      }
+      var calText = calWords(MATP_AS_OF);
+      function placeCal() {
+        if (matp == null || !calText) { calTag.style.display = 'none'; return; }
+        var y = s.priceToCoordinate(matp);
+        if (y == null || !isFinite(y)) { calTag.style.display = 'none'; return; }
+        calTag.textContent = calText;
+        calTag.style.display = '';
+        calTag.style.top = Math.round(y + 9) + 'px';         // just under the axis label's box
+      }
+      try {
+        chart.timeScale().subscribeVisibleLogicalRangeChange(placeCal);
+        if (window.ResizeObserver) { new ResizeObserver(placeCal).observe(el); }
+        el.addEventListener('pointermove', placeCal);
+      } catch (e) { /* the tag is a courtesy */ }
+      placeCal();
+      setTimeout(placeCal, 0);
       // Called by the toolbar's Run-MATP controller with the values a finished run
       // wrote. Updates everything on THIS chart that shows MATP/MBP: the two lines, the
       // variables the autoscale provider reads, the legend numbers, and the chart's own
@@ -3090,6 +3127,8 @@
         if (lb) lb.textContent = mbp != null ? mbp.toFixed(2) : '-';
         var la = document.getElementById('legendAsOf');
         if (la && matp != null) la.textContent = '· calculated just now';
+        calText = calWords(new Date().toISOString());        // v4.296: the tag says today
+        placeCal();
         var tv = el.parentElement ? el.parentElement.querySelector('.tv-plot') : null;
         if (tv) {
           tv.setAttribute('data-matp', matp != null ? matp.toFixed(2) : '');
