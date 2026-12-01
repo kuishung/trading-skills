@@ -163,6 +163,7 @@
 </div>
 
 <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<script src="/static/th_draw.js?v={{ version }}"></script>  {# v4.295: the drawing tools (CHART_DRAWINGS_DESIGN.md) #}
 <script>
 (function () {
   var wrap = document.getElementById('chartwrap');
@@ -197,6 +198,9 @@
     upColor: '#26a69a', downColor: '#ef5350', borderVisible: false,   // v4.292: TradingView's candle colours
     wickUpColor: '#26a69a', wickDownColor: '#ef5350'
   });
+  // v4.295: the drawing layer - the member's drawings of the ticker at this timeframe (daily shapes are the same
+  // list the Watchlist and Option Finder charts show; an intraday timeframe has its own list, SYM@TF)
+  var DRAW = window.THDraw ? new THDraw(el, chart, series, { symbol: '', tf: 'daily' }) : null;
   function syncSize() { chart.applyOptions({ width: el.clientWidth || el.offsetWidth || 800, height: 600 }); }
   window.addEventListener('resize', syncSize);
   if (window.ResizeObserver) { new ResizeObserver(syncSize).observe(el); }
@@ -227,6 +231,10 @@
       timeToIso.clear();
       loaded.forEach(function (b) { timeToIso.set(String(normTime(b.time)), b.t); });
       renderCandles();
+      if (DRAW) {                                            // v4.295: the drawings of this ticker + timeframe
+        DRAW.setSymbol(sym, tf);
+        DRAW.setBars(loaded.map(function (b) { return { time: normTime(b.time), open: b.open, high: b.high, low: b.low, close: b.close }; }));
+      }
       drawEmas(tf);
       buildSessionLines(tf);
       chart.timeScale().fitContent();

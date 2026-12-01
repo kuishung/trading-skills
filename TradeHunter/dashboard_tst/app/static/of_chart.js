@@ -26,6 +26,11 @@
  * the last bar from the Entry - below it for a long (the Target above the Entry), above it otherwise - through
  * onDrag, as a drag would; an Entry typed in the box first counts as the Entry.
  * The price scale always includes the three lines, so a far target never falls off the chart.
+ * v4.295 (CHART_DRAWINGS_DESIGN.md): attachDraw(symbol) mounts the shared drawing layer (/static/th_draw.js, the
+ * TradingView tools) on this chart; the layer's shapes are the member's drawings of that ticker, the same list the
+ * Watchlist chart shows. The Entry / Target / Worst drag keeps its capture-phase priority; while a drawing tool is
+ * active or a shape is grabbed (draw.busy()) the lines are not grabbed, and while a line is dragged the layer is
+ * blocked.
  */
 (function () {
   var COLORS = {entry: '#38bdf8', target: '#34d399', worst: '#fb7185'};
@@ -139,6 +144,20 @@
     el.addEventListener('dblclick', function (ev) { self._dbl(ev); }, true);   // v4.286: type a line's price
   };
 
+  // v4.295: the drawing layer, once per chart; a later call switches its ticker (daily bars, the store's plain key)
+  FinderChart.prototype.attachDraw = function (symbol) {
+    var self = this;
+    if (!window.THDraw) return null;
+    if (this.draw) { this.draw.setSymbol(symbol, 'daily'); return this.draw; }
+    this.draw = new window.THDraw(this.el, this.chart, this.series, {
+      symbol: symbol, tf: 'daily',
+      blocked: function () { return self.drag != null; },
+      onLayout: function (barWidth) { self.legend.style.left = (barWidth + 12) + 'px'; }   // the rail sits where the legend was
+    });
+    if (this.rows && this.rows.length) this.draw.setBars(this.rows);
+    return this.draw;
+  };
+
   // v4.286: the earnings marks - TradingView's "E" under the bar of each past earnings date that has a bar; the
   // next date (no bar yet) is said in the legend. past = [{on, when}] or [dates], next = {date | on, when | days}.
   FinderChart.prototype.setEarnings = function (past, next) {
@@ -239,6 +258,7 @@
   // onDrag, as a drag would - the Entry unlocks first, as a drag does); Esc, a click elsewhere or a blur cancels.
   FinderChart.prototype._dbl = function (ev) {
     if (this.editor && this.editor.contains(ev.target)) return;   // v4.294: a double-click inside the box is its own
+    if (this.draw && this.draw.busy()) return;                   // v4.295: a drawing tool has the pointer
     if (!this._vals().length) return;
     var k = this._hit(this._y(ev));
     if (!k) return;
@@ -345,6 +365,7 @@
     this.series.setData(rows);
     this.rows = rows;
     this.bars = rows.length;
+    if (this.draw) this.draw.setBars(rows);                  // v4.295: the drawings re-anchor to the new bars
     // v4.286: the indicators from the bars given
     var closes = rows.map(function (r) { return r.close; });
     this.ind = {atr: atr(rows, ATR_N)};
@@ -436,6 +457,7 @@
     // handlers run before the button's, and the box sits on the line's y, so without this the press was taken
     // as the start of a drag of that line, the pointer was captured and the button's click never came
     if (this.editor && this.editor.contains(ev.target)) return;
+    if (this.draw && this.draw.busy()) return;                   // v4.295: a drawing tool has the pointer
     if (ev.button !== 0 || !this._vals().length) return;
     var k = this._hit(this._y(ev));
     if (!k) return;
@@ -462,6 +484,7 @@
       if (p != null && p > 0 && this.opts.onDrag) this.opts.onDrag(this.drag, p);
       return;
     }
+    if (this.draw && this.draw.busy()) return;                   // v4.295: the layer owns the cursor meanwhile
     this.el.style.cursor = (this._vals().length && this._hit(this._y(ev))) ? 'ns-resize' : '';
   };
 

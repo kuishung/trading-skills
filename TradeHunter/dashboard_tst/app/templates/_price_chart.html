@@ -688,6 +688,10 @@
       weekly: !!axis, axis: axis, atr: atrLatest, xOf: xOf, toPoint: toPoint,
       idxOfTime: idxOfTime, nBars: bars.length }; };
     var dragging = false, downAt = null, raf = 0;
+    // v4.295: the measure box on screen (never stored), the inline note box, and the
+    // "others" layer - other members' shapes, read-only, remembered per browser
+    var measure = null, textIn = null, others = [], othersBtn = null, showOthers = false;
+    try { showOthers = localStorage.getItem('th:drawOthers') === '1'; } catch (e) {}
 
     var URL_ = '/drawings/' + encodeURIComponent(symbol);
     var saveTimer = 0;
@@ -709,6 +713,18 @@
         if (!r.ok) throw new Error(r.status);
         setSaveState('idle');
       }).catch(function () { setSaveState('error'); });
+    }
+    /** v4.295: other members' shapes on this ticker (GET /drawings/<SYM>/others), read
+        only - painted dimmed under the member's own when the "others" toggle is on. */
+    function fetchOthers() {
+      if (!showOthers) return;
+      fetch(URL_ + '/others', { credentials: 'same-origin' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) {
+          others = (j && Array.isArray(j.members)) ? j.members : [];
+          if (el.isConnected) redraw();
+        })
+        .catch(function () { others = []; });
     }
     // Local mirror is written SYNCHRONOUSLY so nothing is ever lost; the server
     // write is debounced because erasing/clearing fires save() in bursts.
@@ -792,6 +808,68 @@
       return i < 0 ? null : l2c(i + (pt.o || 0));
     }
     function yOf(price) { return series.priceToCoordinate(price); }
+
+    // ---- v4.295: TradingView's drawing set (CHART_DRAWINGS_DESIGN.md §2.2) ----
+    // Every non-trade shape may carry a style {c, w, s} stored flat on the shape (the
+    // server's _clean_style keeps exactly these three); a missing key is the layer's
+    // old look (sky blue, 1.5 px, solid), so every drawing made before keeps its face.
+    var DEF_W = 1.5;
+    var SWATCHES = ['#38bdf8', '#f59e0b', '#22c55e', '#ef4444', '#a855f7', '#f472b6', '#e2e8f0', '#64748b'];
+    // Fibonacci retracement: a = level 0, b = level 1, TradingView's own level colours
+    var FIB_LEVELS = [[0, '#787b86'], [0.236, '#f23645'], [0.382, '#ff9800'], [0.5, '#4caf50'],
+                      [0.618, '#089981'], [0.786, '#00bcd4'], [1, '#787b86']];
+    var TEXT_FONT = '12px ui-sans-serif,system-ui,sans-serif';
+    function styleOf(d) {
+      var c = (d && typeof d.c === 'string' && /^#[0-9a-fA-F]{6}$/.test(d.c)) ? d.c : ACCENT;
+      var w = (d && d.w >= 1 && d.w <= 4) ? +d.w : DEF_W;
+      return { c: c, w: w, s: (d && d.s === 'dash') ? 'dash' : 'solid' };
+    }
+    function hexA(hex, a) {
+      var n = parseInt(String(hex).slice(1), 16);
+      if (!isFinite(n)) return 'rgba(56,189,248,' + a + ')';
+      return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+    }
+    /** The plot's height without the time axis (a vertical line stops at the axis and
+        puts its date tag ON it, like TradingView's). */
+    function axisH() { try { return ts.height ? (ts.height() || 0) : 0; } catch (e) { return 0; } }
+    /** A ray (a -> through b -> the pane's edge) or an extended line (both edges), as
+        the segment actually drawn - paint() and hit() share it so a line is hit where
+        it is drawn. A ray runs the way a -> b points, as TradingView's does. */
+    function extended(type, x1, y1, x2, y2, w, h) {
+      var dx = x2 - x1, dy = y2 - y1;
+      if (Math.abs(dx) < 1e-6) {
+        if (Math.abs(dy) < 1e-6) return [x1, y1, x2, y2];
+        if (type === 'xline') return [x1, 0, x1, h];
+        return [x1, y1, x1, dy > 0 ? h : 0];
+      }
+      var k = dy / dx, ex = dx > 0 ? w : 0, ey = y1 + k * (ex - x1);
+      if (type === 'ray') return [x1, y1, ex, ey];
+      var sx = dx > 0 ? 0 : w;
+      return [sx, y1 + k * (sx - x1), ex, ey];
+    }
+    /** A Fibonacci's pixels: the a-b span and each level's price and y. */
+    function fibGeom(d) {
+      var x1 = xOf(d.a), y1 = yOf(d.a.p), x2 = xOf(d.b), y2 = yOf(d.b.p);
+      if (x1 == null || x2 == null || y1 == null || y2 == null) return null;
+      var L = Math.min(x1, x2), R = Math.max(x1, x2);
+      if (R - L < 30) R = L + 30;          // a one-bar fib still shows readable levels
+      var lv = [];
+      FIB_LEVELS.forEach(function (f) {
+        var pr = d.a.p + (d.b.p - d.a.p) * f[0], yy = yOf(pr);
+        if (yy != null) lv.push({ r: f[0], c: f[1], p: pr, y: yy });
+      });
+      return { x1: x1, y1: y1, x2: x2, y2: y2, L: L, R: R, lv: lv };
+    }
+    /** A note's chip in pixels (anchor = the handle, chip just right of it). */
+    function textBox(d) {
+      var x = xOf(d.a), y = yOf(d.a.p);
+      if (x == null || y == null) return null;
+      var mc = cv.getContext('2d');
+      mc.save(); mc.font = TEXT_FONT;
+      var tw = mc.measureText(d.text || '').width;
+      mc.restore();
+      return { ax: x, ay: y, x: x + 6, y: y - 10, w: tw + 12, h: 20 };
+    }
 
     function fmt(v) { return v.toFixed(2); }
     /** Filled price tag, clamped so it can't ride off the top or bottom edge.
@@ -911,6 +989,25 @@
         ctx.restore();
         return;
       }
+      // v4.295: every other shape wears its own style (colour / width / dash)
+      var st = styleOf(d);
+      var DASH = st.s === 'dash' ? [6, 4] : [];
+      ctx.strokeStyle = st.c;
+      ctx.lineWidth = sel ? st.w + 1.5 : st.w;
+      ctx.setLineDash(DASH);
+      /** grab handles - hollow so the anchor point stays readable under them */
+      function handles(pts) {
+        ctx.setLineDash([]);
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = st.c;
+        pts.forEach(function (pp) {
+          ctx.beginPath();
+          ctx.arc(pp[0], pp[1], 4, 0, Math.PI * 2);
+          ctx.fillStyle = light ? '#ffffff' : '#0b1220';
+          ctx.fill();
+          ctx.stroke();
+        });
+      }
       if (d.type === 'hline') {
         var y = yOf(d.p);
         if (y == null) { ctx.restore(); return; }
@@ -918,36 +1015,135 @@
         var txt = d.p.toFixed(2);
         ctx.font = '10px ui-sans-serif,system-ui,sans-serif';
         var tw = ctx.measureText(txt).width + 8;
-        ctx.fillStyle = ACCENT;
+        ctx.fillStyle = st.c;
         ctx.fillRect(w - tw - 2, y - 7, tw, 14);
         ctx.fillStyle = '#0b1220';
         ctx.fillText(txt, w - tw + 2, y + 3.5);
+      } else if (d.type === 'vline') {
+        // v4.295: a full-height line at a bar, its date tagged on the time axis
+        var xv = xOf(d.a);
+        if (xv == null) { ctx.restore(); return; }
+        var th = axisH(), ph = h - th;
+        ctx.beginPath(); ctx.moveTo(xv, 0); ctx.lineTo(xv, ph); ctx.stroke();
+        var dt = dateOfPoint(d.a);
+        ctx.font = '10px ui-sans-serif,system-ui,sans-serif';
+        var dtw = ctx.measureText(dt).width + 8;
+        var ty = th > 0 ? ph + Math.min(th, 16) / 2 + 2 : h - 9;
+        ctx.fillStyle = st.c;
+        ctx.fillRect(xv - dtw / 2, ty - 7, dtw, 14);
+        ctx.fillStyle = '#0b1220';
+        ctx.fillText(dt, xv - dtw / 2 + 4, ty + 3.5);
+        if (sel) {
+          var vy = yOf(d.a.p);
+          handles([[xv, Math.max(10, Math.min(ph - 10, vy == null ? ph / 2 : vy))]]);
+        }
+      } else if (d.type === 'text') {
+        // v4.295: a note - the text on a translucent chip, the anchor a small handle
+        var tb = textBox(d);
+        if (!tb) { ctx.restore(); return; }
+        ctx.setLineDash([]);
+        ctx.fillStyle = light ? 'rgba(255,255,255,.88)' : 'rgba(15,23,42,.85)';
+        ctx.fillRect(tb.x, tb.y, tb.w, tb.h);
+        ctx.strokeStyle = hexA(st.c, sel ? 0.9 : 0.45); ctx.lineWidth = 1;
+        ctx.strokeRect(tb.x + 0.5, tb.y + 0.5, tb.w - 1, tb.h - 1);
+        ctx.font = TEXT_FONT;
+        ctx.fillStyle = st.c;
+        ctx.fillText(d.text || '', tb.x + 6, tb.y + 14);
+        if (sel) handles([[tb.ax, tb.ay]]);
+        else {
+          ctx.beginPath(); ctx.arc(tb.ax, tb.ay, 2.5, 0, Math.PI * 2);
+          ctx.fillStyle = st.c; ctx.fill();
+        }
+      } else if (d.type === 'fib') {
+        // v4.295: Fibonacci retracement, a = 0, b = 1 - level lines across the a-b
+        // span, a faint band between neighbours, "ratio (price)" at each left end,
+        // and the a-b leg dashed and thin
+        var fg = fibGeom(d);
+        if (!fg) { ctx.restore(); return; }
+        var prevY = null;
+        fg.lv.forEach(function (lv) {
+          if (prevY != null) {
+            ctx.fillStyle = hexA(lv.c, 0.06);
+            ctx.fillRect(fg.L, Math.min(prevY, lv.y), fg.R - fg.L, Math.abs(lv.y - prevY));
+          }
+          prevY = lv.y;
+        });
+        ctx.font = '10px ui-sans-serif,system-ui,sans-serif';
+        fg.lv.forEach(function (lv) {
+          ctx.strokeStyle = lv.c;
+          ctx.lineWidth = sel ? st.w + 1 : st.w;
+          ctx.setLineDash(DASH);
+          ctx.beginPath(); ctx.moveTo(fg.L, lv.y); ctx.lineTo(fg.R, lv.y); ctx.stroke();
+          ctx.fillStyle = lv.c;
+          ctx.fillText(lv.r + ' (' + fmt(lv.p) + ')', fg.L + 3, lv.y - 3);
+        });
+        ctx.strokeStyle = hexA(st.c, 0.8); ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(fg.x1, fg.y1); ctx.lineTo(fg.x2, fg.y2); ctx.stroke();
+        if (sel) handles([[fg.x1, fg.y1], [fg.x2, fg.y2]]);
       } else {
         var x1 = xOf(d.a), y1 = yOf(d.a.p), x2 = xOf(d.b), y2 = yOf(d.b.p);
         if (x1 == null || x2 == null || y1 == null || y2 == null) { ctx.restore(); return; }
         if (d.type === 'tline') {
           ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        } else if (d.type === 'ray' || d.type === 'xline') {
+          // v4.295: the line runs on past its points to the pane's edge(s)
+          var sg = extended(d.type, x1, y1, x2, y2, w, h);
+          ctx.beginPath(); ctx.moveTo(sg[0], sg[1]); ctx.lineTo(sg[2], sg[3]); ctx.stroke();
         } else {
           var L = Math.min(x1, x2), T = Math.min(y1, y2);
           var W = Math.abs(x2 - x1), H = Math.abs(y2 - y1);
-          ctx.fillStyle = 'rgba(56,189,248,0.10)';
+          ctx.fillStyle = hexA(st.c, 0.12);
           ctx.fillRect(L, T, W, H);
           ctx.strokeRect(L, T, W, H);
         }
         if (sel) {
-          // grab handles — hollow so the anchor point stays readable under them
-          var pts = d.type === 'tline' ? [[x1, y1], [x2, y2]]
-            : [[x1, y1], [x2, y2], [x1, y2], [x2, y1]];
-          ctx.lineWidth = 1.5;
-          pts.forEach(function (pp) {
-            ctx.beginPath();
-            ctx.arc(pp[0], pp[1], 4, 0, Math.PI * 2);
-            ctx.fillStyle = light ? '#ffffff' : '#0b1220';
-            ctx.fill();
-            ctx.stroke();
-          });
+          handles(d.type === 'rect' ? [[x1, y1], [x2, y2], [x1, y2], [x2, y1]]
+                                    : [[x1, y1], [x2, y2]]);
         }
       }
+      ctx.restore();
+    }
+    /** v4.295: the measure tool's box - price change, percent and bar count from a to
+        b. Never stored; it stays until the next click on the chart or Esc. */
+    function paintMeasure(ctx, m, w, h) {
+      var x1 = xOf(m.a), y1 = yOf(m.a.p), x2 = xOf(m.b), y2 = yOf(m.b.p);
+      if (x1 == null || x2 == null || y1 == null || y2 == null) return;
+      var up = m.b.p >= m.a.p, col = up ? '#26a69a' : '#ef5350';
+      var L = Math.min(x1, x2), T = Math.min(y1, y2), W = Math.abs(x2 - x1), H = Math.abs(y2 - y1);
+      ctx.save();
+      ctx.fillStyle = hexA(col, 0.12);
+      ctx.fillRect(L, T, W, H);
+      ctx.strokeStyle = hexA(col, 0.8); ctx.lineWidth = 1;
+      ctx.strokeRect(L, T, W, H);
+      var diff = m.b.p - m.a.p, pct = m.a.p ? diff / m.a.p * 100 : 0;
+      var nb = Math.round(logicalOf(m.b) - logicalOf(m.a));
+      // on W the layer counts DAILY bars (see weeklyAxis), so say days there
+      var txt = (diff >= 0 ? '+' : '') + diff.toFixed(2) + ' (' + (pct >= 0 ? '+' : '') +
+        pct.toFixed(2) + ' %) · ' + nb + (axis ? ' days' : ' bars');
+      ctx.font = '600 11px ui-sans-serif,system-ui,sans-serif';
+      var tw = ctx.measureText(txt).width + 12;
+      var cx = Math.max(2, Math.min(w - tw - 2, L + W / 2 - tw / 2));
+      var cy = up ? T - 24 : T + H + 4;
+      cy = Math.max(2, Math.min(h - 22, cy));
+      ctx.fillStyle = col;
+      ctx.fillRect(cx, cy, tw, 20);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(txt, cx + 6, cy + 14);
+      ctx.restore();
+    }
+    /** v4.295: the owner's name beside another member's shape (read-only layer). */
+    function nameTag(ctx, d, name) {
+      var x, y;
+      if (d.type === 'hline') { x = BAR_RIGHT + 4; y = yOf(d.p); }
+      else if (d.a) { x = xOf(d.a); y = yOf(d.a.p); }
+      if (x == null || y == null || !name) return;
+      ctx.save();
+      ctx.font = '10px ui-sans-serif,system-ui,sans-serif';
+      var tw = ctx.measureText(name).width + 8;
+      ctx.fillStyle = light ? '#e2e8f0' : '#334155';
+      ctx.fillRect(x + 4, y - 20, tw, 14);
+      ctx.fillStyle = light ? '#0f172a' : '#e2e8f0';
+      ctx.fillText(name, x + 8, y - 9.5);
       ctx.restore();
     }
     function redraw() {
@@ -961,8 +1157,27 @@
       var ctx = cv.getContext('2d');
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
+      // v4.295: the rail may wrap into a second column on a short chart; whatever
+      // must clear it (labels, the editor) starts past its last button
+      if (othersBtn && othersBtn.offsetParent) BAR_RIGHT = Math.max(40, othersBtn.offsetLeft + 40);
+      // v4.295: other members' drawings UNDER the member's own, dimmed, never hit-tested
+      if (showOthers && others.length) {
+        ctx.save();
+        ctx.globalAlpha = 0.5;
+        others.forEach(function (m) {
+          (m && Array.isArray(m.shapes) ? m.shapes : []).forEach(function (s) {
+            if (!s || s.type === 'trade' || s.type === 'measure') return;
+            try { paint(ctx, s, w, h, false); nameTag(ctx, s, m.name); } catch (e) { /* a bad shape must not stop the rest */ }
+          });
+        });
+        ctx.restore();
+      }
       drawings.forEach(function (d, i) { paint(ctx, d, w, h, i === selected || i === hoverIdx); });
-      if (pending) paint(ctx, pending, w, h, true);
+      if (pending) {
+        if (pending.type === 'measure') paintMeasure(ctx, pending, w, h);
+        else paint(ctx, pending, w, h, true);
+      }
+      if (measure) paintMeasure(ctx, measure, w, h);
       syncTradeLevels();
     }
 
@@ -1252,10 +1467,33 @@
           if (near) return i;
           continue;
         }
+        if (d.type === 'vline') {                   // v4.295: anywhere along the bar's line
+          var xv = xOf(d.a);
+          if (xv != null && Math.abs(xv - x) <= HIT && y <= el.clientHeight - axisH()) return i;
+          continue;
+        }
+        if (d.type === 'text') {                    // v4.295: the chip, or its anchor
+          var tb = textBox(d);
+          if (tb && ((x >= tb.x - 2 && x <= tb.x + tb.w + 2 && y >= tb.y - 2 && y <= tb.y + tb.h + 2) ||
+                     (Math.abs(x - tb.ax) <= HIT && Math.abs(y - tb.ay) <= HIT))) return i;
+          continue;
+        }
+        if (d.type === 'fib') {                     // v4.295: a level line, or the a-b leg
+          var fg = fibGeom(d);
+          if (!fg) continue;
+          if (distSeg(x, y, fg.x1, fg.y1, fg.x2, fg.y2) <= HIT) return i;
+          if (x >= fg.L - HIT && x <= fg.R + HIT &&
+              fg.lv.some(function (lv) { return Math.abs(lv.y - y) <= HIT; })) return i;
+          continue;
+        }
         var x1 = xOf(d.a), y1 = yOf(d.a.p), x2 = xOf(d.b), y2 = yOf(d.b.p);
         if (x1 == null || x2 == null || y1 == null || y2 == null) continue;
         if (d.type === 'tline') {
           if (distSeg(x, y, x1, y1, x2, y2) <= HIT) return i;
+        } else if (d.type === 'ray' || d.type === 'xline') {
+          // v4.295: hit on the EXTENDED line, where it is drawn
+          var sg = extended(d.type, x1, y1, x2, y2, el.clientWidth, el.clientHeight);
+          if (distSeg(x, y, sg[0], sg[1], sg[2], sg[3]) <= HIT) return i;
         } else {
           var L = Math.min(x1, x2), R = Math.max(x1, x2);
           var T = Math.min(y1, y2), B = Math.max(y1, y2);
@@ -1276,10 +1514,17 @@
     // cannot leave the ATR tag or the coordinate editor overlapping it.
     var BAR_RIGHT = 40;
     var TOOLS = [
-      { id: 'cursor', ch: '↖', t: 'Cursor — pan/zoom; click to select, DOUBLE-CLICK to edit coordinates, Del to remove' },
-      { id: 'hline', ch: '─', t: 'Horizontal line — click at a price' },
-      { id: 'tline', ch: '╱', t: 'Trend line — drag from A to B' },
+      // v4.295: TradingView's left rail, in its order (CHART_DRAWINGS_DESIGN.md §2.4)
+      { id: 'cursor', ch: '↖', t: 'Cursor — pan/zoom; click to select, DOUBLE-CLICK to edit coordinates and style, Del to remove' },
+      { id: 'tline', ch: '╱', t: 'Trend line (Alt+T) — drag from A to B' },
+      { id: 'ray', ch: '↗', t: 'Ray — drag from A through B; the line runs on to the edge' },
+      { id: 'xline', ch: '⤢', t: 'Extended line — drag through two points; the line runs to both edges' },
+      { id: 'hline', ch: '─', t: 'Horizontal line (Alt+H) — click at a price' },
+      { id: 'vline', ch: '│', t: 'Vertical line (Alt+V) — click at a bar' },
       { id: 'rect', ch: '▭', t: 'Rectangle zone — drag a box' },
+      { id: 'fib', ch: '≣', t: 'Fibonacci retracement (Alt+F) — drag from the 0 level to the 1 level (a high to a low = a downtrend retracement)' },
+      { id: 'text', ch: 'T', t: 'Text note — click where it goes, type, Enter to keep (Esc cancels)' },
+      { id: 'measure', ch: '⟷', t: 'Measure — drag from A to B: price change, % and bars. Not saved; the next click or Esc clears it' },
       { id: 'trade', ch: '⚑', t: 'Trade setup — click the support or resistance level: the entry sits your offset off it, stop 1\u00d7 ATR(14) away, target at 2R. Double-click it to type your own stop and size the trade.' },
       { id: 'erase', ch: '⌫', t: 'Eraser — click a drawing to delete it' },
       { id: 'clear', ch: '✕', t: 'Delete ALL drawings on this chart' }
@@ -1303,8 +1548,11 @@
     // Sized for use, not for hiding (user, 2026-09-07: "make it bigger and clearly
     // visible"). It used to be 22px glyphs at .45 opacity, which read as chrome you
     // were meant to ignore -- on a light chart the buttons all but vanished.
+    // v4.295: fourteen buttons are taller than a short chart, so the rail wraps into
+    // a second column above the time axis instead of running off the bottom
     bar.style.cssText = 'position:absolute;left:4px;top:4px;z-index:4;display:flex;' +
-      'flex-direction:column;gap:3px;opacity:' + BAR_IDLE + ';transition:opacity .15s;';
+      'flex-direction:column;flex-wrap:wrap;align-content:flex-start;gap:3px;' +
+      'max-height:calc(100% - 36px);opacity:' + BAR_IDLE + ';transition:opacity .15s;';
     var btns = {};
     TOOLS.forEach(function (tl) {
       var b = document.createElement('button');
@@ -1332,6 +1580,22 @@
       bar.appendChild(b);
       btns[tl.id] = b;
     });
+    // v4.295: the "others" toggle - other members' drawings on this ticker, dimmed and
+    // read-only (CHART_DRAWINGS_DESIGN.md §2.3). Remembered per browser.
+    othersBtn = document.createElement('button');
+    othersBtn.type = 'button';
+    othersBtn.textContent = '◎';
+    othersBtn.title = "Show other members' drawings (read-only)";
+    othersBtn.style.cssText = btns.cursor.style.cssText;
+    othersBtn.addEventListener('click', function (ev) {
+      ev.stopPropagation(); ev.preventDefault();
+      showOthers = !showOthers;
+      try { localStorage.setItem('th:drawOthers', showOthers ? '1' : '0'); } catch (e) {}
+      updateBtns();
+      if (showOthers) fetchOthers(); else redraw();
+    });
+    othersBtn.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+    bar.appendChild(othersBtn);
     // save-status pip: amber while the PUT is in flight, rose if it failed (the
     // shapes are then on this device only). Invisible when everything is stored.
     var pip = document.createElement('span');
@@ -1362,14 +1626,25 @@
           ? (light ? 'rgba(209,250,229,.95)' : 'rgba(6,78,59,.6)')
           : (light ? 'rgba(255,255,255,.97)' : 'rgba(15,23,42,.94)');
       });
+      if (othersBtn) {
+        othersBtn.style.borderColor = showOthers ? 'rgba(56,189,248,.9)' : IDLE_BORDER;
+        othersBtn.style.color = showOthers ? '#38bdf8' : IDLE_FG;
+        othersBtn.style.background = showOthers
+          ? (light ? 'rgba(224,242,254,.95)' : 'rgba(12,74,110,.6)')
+          : (light ? 'rgba(255,255,255,.97)' : 'rgba(15,23,42,.94)');
+      }
       bar.style.opacity = (tool === 'cursor' && saveState !== 'error') ? BAR_IDLE : '1';
+    }
+    /** v4.295: the tools drawn by a press-drag-release, like the trend line always was. */
+    function isDragTool(t) {
+      return t === 'tline' || t === 'ray' || t === 'xline' || t === 'rect' || t === 'fib' || t === 'measure';
     }
     function setTool(t) {
       tool = t; pending = null; dragging = false;
       hoverIdx = -1; hoverPart = null;
-      if (t !== 'cursor') { selected = -1; closePanel(); }
+      if (t !== 'cursor') { selected = -1; closePanel(); closeTextInput(); }
       // while dragging out a line/box the chart must NOT pan under the pointer
-      var drawMode = (t === 'tline' || t === 'rect');
+      var drawMode = isDragTool(t);
       chart.applyOptions({ handleScroll: !drawMode, handleScale: !drawMode });
       el.style.cursor = (t === 'cursor') ? '' : 'crosshair';
       updateBtns(); redraw();
@@ -1495,8 +1770,9 @@
       var head = document.createElement('div');
       head.style.cssText = 'display:flex;align-items:center;gap:6px;margin-bottom:6px;font-weight:600;';
       var ttl = document.createElement('span');
-      ttl.textContent = d.type === 'hline' ? 'Horizontal line'
-        : (d.type === 'tline' ? 'Trend line' : (d.type === 'trade' ? 'Trade setup' : 'Rectangle'));
+      ttl.textContent = ({ hline: 'Horizontal line', tline: 'Trend line', trade: 'Trade setup',
+        rect: 'Rectangle', ray: 'Ray', xline: 'Extended line', vline: 'Vertical line',
+        fib: 'Fibonacci retracement', text: 'Text note' })[d.type] || 'Drawing';
       var closeX = document.createElement('span');
       closeX.textContent = '✕';
       closeX.title = 'Close (Esc)';
@@ -1632,16 +1908,84 @@
                       sl: fsl, rr: frr, nlv: fnlv, risk: frisk,
                       outEl: outEl, rrEl: rrEl, szEl: szEl });
       } else {
-        [['Point 1', 'a'], ['Point 2', 'b']].forEach(function (spec) {
+        // v4.295: one point for a vertical line (its date only) and a note; two otherwise
+        var one = (d.type === 'vline' || d.type === 'text');
+        (one ? [[d.type === 'vline' ? 'Date' : 'Point', 'a']] : [['Point 1', 'a'], ['Point 2', 'b']]).forEach(function (spec) {
           var r = row(spec[0]);
           var w = document.createElement('div');
-          w.style.cssText = 'display:grid;grid-template-columns:1fr 74px;gap:5px;';
+          w.style.cssText = 'display:grid;grid-template-columns:' + (d.type === 'vline' ? '1fr' : '1fr 74px') + ';gap:5px;';
           r.appendChild(w);
           var fd = mkInput('date', dateOfPoint(d[spec[1]]), null);
-          var fpx = mkInput('number', d[spec[1]].p.toFixed(2), step);
-          w.appendChild(fd); w.appendChild(fpx);
+          w.appendChild(fd);
+          var fpx = null;
+          if (d.type !== 'vline') {
+            fpx = mkInput('number', d[spec[1]].p.toFixed(2), step);
+            w.appendChild(fpx);
+          }
           fields.push({ key: spec[1], date: fd, price: fpx });
         });
+        if (d.type === 'text') {
+          var rtx = row('Text');
+          var ftx = mkInput('text', d.text || '', null);
+          ftx.maxLength = 200;
+          ftx.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') { e.preventDefault(); closePanel(); redraw(); }
+          });
+          rtx.appendChild(ftx);
+          fields.push({ text: ftx });
+        }
+      }
+      // v4.295: the style row for every shape but the trade setup - 8 colours, width
+      // 1/2/3, solid or dashed; a pick applies at once and is saved
+      if (d.type !== 'trade') {
+        var sty = document.createElement('div');
+        sty.style.cssText = 'margin:2px 0 4px;padding-top:8px;border-top:1px solid rgba(148,163,184,.28);';
+        var swRow = document.createElement('div');
+        swRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px;';
+        var optRow = document.createElement('div');
+        optRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;';
+        sty.appendChild(swRow); sty.appendChild(optRow);
+        panel.appendChild(sty);
+        var swEls = [], optEls = [];
+        var setStyle = function (k, v) {
+          var cur = drawings[panelIdx];
+          if (!cur) return;
+          cur[k] = v;
+          markStyle(); redraw(); save();
+        };
+        var markStyle = function () {
+          var cs = styleOf(drawings[panelIdx]);
+          swEls.forEach(function (s) {
+            s.style.outline = s.dataset.c === cs.c ? '2px solid ' + (light ? '#0f172a' : '#f8fafc') : 'none';
+          });
+          optEls.forEach(function (o) {
+            var on = o.k === 'w' ? cs.w === o.v : cs.s === o.v;
+            o.el.style.borderColor = on ? 'rgba(56,189,248,.9)' : 'rgba(148,163,184,.45)';
+            o.el.style.color = on ? '#38bdf8' : 'inherit';
+          });
+        };
+        SWATCHES.forEach(function (c) {
+          var s = document.createElement('span');
+          s.dataset.c = c;
+          s.title = c;
+          s.style.cssText = 'width:18px;height:18px;border-radius:4px;cursor:pointer;outline-offset:1px;' +
+            'border:1px solid rgba(148,163,184,.45);box-sizing:border-box;background:' + c + ';';
+          s.addEventListener('click', function () { setStyle('c', c); });
+          swRow.appendChild(s);
+          swEls.push(s);
+        });
+        [['w', 1, '1px'], ['w', 2, '2px'], ['w', 3, '3px'], ['s', 'solid', 'Solid'], ['s', 'dash', 'Dashed']].forEach(function (o) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = o[2];
+          b.title = o[0] === 'w' ? 'Line width ' + o[2] : o[2] + ' line';
+          b.style.cssText = 'padding:1px 7px;border-radius:4px;cursor:pointer;background:transparent;' +
+            'font:11px ui-sans-serif,system-ui,sans-serif;color:inherit;border:1px solid rgba(148,163,184,.45);';
+          b.addEventListener('click', function () { setStyle(o[0], o[1]); });
+          optRow.appendChild(b);
+          optEls.push({ k: o[0], v: o[1], el: b });
+        });
+        markStyle();
       }
 
       /** The three DERIVED prices, the risk/reward readout, and how much to buy. */
@@ -1752,7 +2096,13 @@
           showRR(cur);
         } else {
           fields.forEach(function (f) {
-            var pv = parseFloat(f.price.value);
+            if (f.text) {                           // v4.295: a note's text; empty keeps the old one
+              var tv = (f.text.value || '').trim();
+              if (tv) cur.text = tv.slice(0, 200);
+              return;
+            }
+            // a vertical line has no price box: its stored price is kept as it is
+            var pv = f.price ? parseFloat(f.price.value) : cur[f.key].p;
             if (!f.date.value || !isFinite(pv)) return;
             cur[f.key] = pointFromDate(f.date.value, pv);
           });
@@ -1763,7 +2113,7 @@
       // field sets differ by shape (hline: price; tline/rect: date+price per point;
       // trade: date+entry+sl+pt), so wire whichever inputs this one actually has
       fields.forEach(function (f) {
-        [f.date, f.price, f.lvl, f.off, f.sl, f.rr, f.nlv, f.risk].forEach(function (inp) {
+        [f.date, f.price, f.text, f.lvl, f.off, f.sl, f.rr, f.nlv, f.risk].forEach(function (inp) {
           if (inp) inp.addEventListener('input', function () { apply(inp); });
         });
         if (f.kind) f.kind.addEventListener('change', function () { apply(f.kind); });
@@ -1788,6 +2138,8 @@
           return;
         }
         fields.forEach(function (f) {
+          if (f.text) { put(f.text, cur.text || ''); return; }
+          if (!cur[f.key]) return;
           put(f.date, dateOfPoint(cur[f.key]));
           put(f.price, cur[f.key].p.toFixed(2));
         });
@@ -1839,7 +2191,56 @@
       var pw = panel.offsetWidth, ph = panel.offsetHeight;
       panel.style.left = Math.max(BAR_RIGHT, Math.min((x || 0) + 12, el.clientWidth - pw - 4)) + 'px';
       panel.style.top = Math.max(4, Math.min((y || 0) + 12, el.clientHeight - ph - 4)) + 'px';
+      // v4.295: a double-clicked note opens with its text ready to retype
+      fields.forEach(function (f) { if (f.text) { try { f.text.focus(); f.text.select(); } catch (e) {} } });
       redraw();
+    }
+
+    // ---- v4.295: the text tool's inline box -------------------------------
+    // A click places the note and opens this box where it goes; Enter keeps it, Esc
+    // cancels, leaving the box (a click elsewhere) keeps it too. Empty text = no shape.
+    function closeTextInput() {
+      var t = textIn;
+      textIn = null;
+      if (t && t.parentNode) t.parentNode.removeChild(t);
+    }
+    function openTextInput(x, y, pt) {
+      closeTextInput(); closePanel();
+      var inp = mkInput('text', '', null);
+      inp.maxLength = 200;
+      inp.placeholder = 'Type a note — Enter to keep';
+      inp.style.position = 'absolute';
+      inp.style.zIndex = '6';
+      inp.style.width = '200px';
+      inp.style.padding = '4px 6px';
+      inp.style.font = TEXT_FONT;
+      inp.style.left = Math.max(BAR_RIGHT, Math.min(x + 6, el.clientWidth - 206)) + 'px';
+      inp.style.top = Math.max(4, Math.min(y - 13, el.clientHeight - 30)) + 'px';
+      ['click', 'dblclick', 'pointerdown', 'pointerup', 'pointermove'].forEach(function (evt) {
+        inp.addEventListener(evt, function (e) { e.stopPropagation(); });
+      });
+      var done = false;
+      function finish(keep) {
+        if (done) return;
+        done = true;
+        var txt = (inp.value || '').trim();
+        if (textIn === inp) closeTextInput();
+        if (keep && txt) {
+          drawings.push({ type: 'text', a: pt, text: txt.slice(0, 200) });
+          selected = drawings.length - 1;
+          save();
+        }
+        redraw();
+      }
+      inp.addEventListener('keydown', function (e) {
+        e.stopPropagation();          // never read as a chart shortcut (Del, Esc, Alt+...)
+        if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+        else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+      });
+      inp.addEventListener('blur', function () { finish(true); });
+      el.appendChild(inp);
+      textIn = inp;
+      setTimeout(function () { try { inp.focus(); } catch (e) {} }, 0);
     }
 
     el.addEventListener('dblclick', function (ev) {
@@ -1904,9 +2305,19 @@
         return [{ x: hx, y: ey, part: 'entry' }, { x: hx, y: sy, part: 'sl' },
                 { x: hx, y: py, part: 'pt' }];
       }
+      if (d.type === 'vline') {
+        // v4.295: one handle, where the line was placed (it moves along x only)
+        var xv = xOf(d.a), vy = yOf(d.a.p), ph = el.clientHeight - axisH();
+        if (xv == null) return null;
+        return [{ x: xv, y: Math.max(10, Math.min(ph - 10, vy == null ? ph / 2 : vy)), part: 'a' }];
+      }
+      if (d.type === 'text') {                      // v4.295: the anchor
+        var tb = textBox(d);
+        return tb ? [{ x: tb.ax, y: tb.ay, part: 'a' }] : null;
+      }
       var x1 = xOf(d.a), y1 = yOf(d.a.p), x2 = xOf(d.b), y2 = yOf(d.b.p);
       if (x1 == null || y1 == null || x2 == null || y2 == null) return null;
-      if (d.type === 'tline') return [{ x: x1, y: y1, part: 'a' }, { x: x2, y: y2, part: 'b' }];
+      if (d.type !== 'rect') return [{ x: x1, y: y1, part: 'a' }, { x: x2, y: y2, part: 'b' }];
       // rectangle: a and b are opposite corners; the other two mix their axes
       return [{ x: x1, y: y1, part: 'a' }, { x: x2, y: y2, part: 'b' },
               { x: x1, y: y2, part: 'ab' }, { x: x2, y: y1, part: 'ba' }];
@@ -2080,13 +2491,15 @@
       } else if (grab.part === 'body') {
         var l = c2l(q.x), p = series.coordinateToPrice(q.y);
         if (l == null || p == null) return;
-        var dl = l - grab.l0, dp = p - grab.p0;
+        // v4.295: a vertical line slides along x only; a note / vline has no b
+        var dl = l - grab.l0, dp = d.type === 'vline' ? 0 : p - grab.p0;
         d.a = logicalToPoint(logicalOf(grab.orig.a) + dl, grab.orig.a.p + dp);
-        d.b = logicalToPoint(logicalOf(grab.orig.b) + dl, grab.orig.b.p + dp);
+        if (grab.orig.b) d.b = logicalToPoint(logicalOf(grab.orig.b) + dl, grab.orig.b.p + dp);
       } else {
         var np = toPoint(q.x, q.y);
         if (!np) return;
-        if (grab.part === 'a') d.a = np;
+        if (d.type === 'vline') d.a = { t: np.t, o: np.o, p: d.a.p };
+        else if (grab.part === 'a') d.a = np;
         else if (grab.part === 'b') d.b = np;
         // mixed rectangle corners: one axis from each stored point
         else if (grab.part === 'ab') { d.a = { t: np.t, o: np.o, p: d.a.p }; d.b = { t: d.b.t, o: d.b.o, p: np.p }; }
@@ -2119,7 +2532,7 @@
       grab = null;
       document.removeEventListener('pointermove', onGrabMove);
       document.removeEventListener('pointerup', onGrabUp);
-      var drawMode = (tool === 'tline' || tool === 'rect');
+      var drawMode = isDragTool(tool);
       chart.applyOptions({ handleScroll: !drawMode, handleScale: !drawMode });
       el.style.cursor = (tool === 'cursor') ? '' : 'crosshair';
     }
@@ -2133,7 +2546,8 @@
         hoverIdx = idx; hoverPart = part;
         // A setup's lines only move up and down - say so with the cursor.
         var onSetup = h && drawings[h.idx] && drawings[h.idx].type === 'trade';
-        el.style.cursor = !h ? '' : (onSetup ? 'ns-resize' : (part === 'body' ? 'move' : 'grab'));
+        var onV = h && drawings[h.idx] && drawings[h.idx].type === 'vline';   // v4.295: x only
+        el.style.cursor = !h ? '' : (onSetup ? 'ns-resize' : (onV ? 'ew-resize' : (part === 'body' ? 'move' : 'grab')));
         schedule();
       }
     }
@@ -2148,13 +2562,15 @@
     }
     el.addEventListener('pointerdown', function (ev) {
       downAt = local(ev);
+      // v4.295: a measure box on screen goes at the next click anywhere on the chart
+      if (measure) { measure = null; schedule(); }
       if (tool === 'cursor') {
         // grabbing a handle (or a shape's body) beats panning the chart
         var g = hitPart(downAt.x, downAt.y);
         if (g && beginGrab(g, downAt.x, downAt.y)) { ev.preventDefault(); }
         return;
       }
-      if (tool !== 'tline' && tool !== 'rect') return;
+      if (!isDragTool(tool)) return;
       var a = toPoint(downAt.x, downAt.y);
       if (!a) return;
       pending = { type: tool, a: a, b: a };
@@ -2184,8 +2600,9 @@
         // otherwise the shape stops a few px short of where it was dropped
         var endPt = toPoint(q.x, q.y);
         if (endPt) pending.b = endPt;
-        drawings.push(pending);
-        save();
+        // v4.295: a measure is shown, never stored
+        if (pending.type === 'measure') measure = pending;
+        else { drawings.push(pending); save(); }
       }
       pending = null;
       setTool('cursor');   // one shape per tool pick, then back to the cursor
@@ -2198,6 +2615,18 @@
         var p = series.coordinateToPrice(q.y);
         if (p != null) { drawings.push({ type: 'hline', p: p }); save(); }
         setTool('cursor');
+        return;
+      }
+      if (tool === 'vline') {                       // v4.295: at the clicked bar
+        var vp = toPoint(q.x, q.y);
+        if (vp) { drawings.push({ type: 'vline', a: vp }); save(); }
+        setTool('cursor');
+        return;
+      }
+      if (tool === 'text') {                        // v4.295: place it, then type
+        var tpt = toPoint(q.x, q.y);
+        setTool('cursor');
+        if (tpt) openTextInput(q.x, q.y, tpt);
         return;
       }
       if (tool === 'trade') {
@@ -2266,7 +2695,15 @@
         return;
       }
       if (!hovered) return;                       // only when the chart is under the pointer
+      // v4.295: TradingView's shortcuts where they do not collide with the page -
+      // Alt+T trend line, Alt+H horizontal, Alt+V vertical, Alt+F Fibonacci
+      if (ev.altKey && !ev.ctrlKey && !ev.metaKey) {
+        var ALT_TOOLS = { KeyT: 'tline', KeyH: 'hline', KeyV: 'vline', KeyF: 'fib' };
+        var at = ALT_TOOLS[ev.code] || ({ t: 'tline', h: 'hline', v: 'vline', f: 'fib' })[(ev.key || '').toLowerCase()];
+        if (at) { ev.preventDefault(); setTool(tool === at ? 'cursor' : at); return; }
+      }
       if (ev.key === 'Escape') {
+        if (measure) { measure = null; redraw(); return; }   // v4.295: Esc clears the measure
         if (panel) { closePanel(); redraw(); return; }
         setTool('cursor');
         return;
@@ -2285,6 +2722,7 @@
     updateBtns();
     redraw();
     setTimeout(redraw, 0);
+    fetchOthers();    // v4.295: every (re)load of the chart re-reads the others layer when it is on
 
     // On the Curated page the chart carries ONE shape and it is not the user's:
     // the call being read, mounted as an editable setup so the stop or the level

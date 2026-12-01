@@ -2399,6 +2399,9 @@ def test_the_finder_chart_window_and_the_shared_chart_script(client, fake):
                    "var long = !(this.prices.target > 0) || !(this.prices.entry > 0) || this.prices.target >= this.prices.entry;",
                    "var worst = Math.round((long ? entry - mult * a : entry + mult * a) * 100) / 100;",
                    "if (this.opts.onDrag) this.opts.onDrag('worst', worst);",
+                   # v4.295 (CHART_DRAWINGS_DESIGN.md): the drawing layer rides on the finder chart; the line drag keeps priority
+                   "FinderChart.prototype.attachDraw = function (symbol)", "blocked: function () { return self.drag != null; }",
+                   "if (this.draw && this.draw.busy()) return;", "if (this.draw) this.draw.setBars(rows);",
                    "['pointerdown', 'mousedown'].forEach(function (t) { btn.addEventListener(t, function (e) { e.preventDefault(); e.stopPropagation(); }); });",
                    # v4.294 (user: "when i press the 1 ATR the worst line did not move"): the chart's CAPTURE-phase pointerdown took the
                    # press on the button (the box sits on the line's y) as a drag of the line; a press inside the box is now the box's own
@@ -2406,6 +2409,8 @@ def test_the_finder_chart_window_and_the_shared_chart_script(client, fake):
                    "if (typedEntry > 0 && Math.abs(typedEntry - this.prices.entry) >= 0.005) {"):
         assert needle in js.text, needle
     assert "OFC.inst.setEarnings((j && j.earnings) || [], j && j.next_earnings);" in client.get("/options").text
+    assert "OFC.inst.attachDraw(sym);" in client.get("/options").text and "S.inst.attachDraw(sym);" in html   # v4.295
+    assert '<script src="/static/th_draw.js?v=' in html and '<script src="/static/th_draw.js?v=' in client.get("/options").text
     assert "S.inst.setEarnings((j && j.earnings) || [], j && j.next_earnings);" in html
     assert "EMA20</b> <b style=\"color:#22c55e\">EMA50</b> <b style=\"color:#a855f7\">EMA200</b>" in client.get("/options").text
     for needle in ("window.THFinderChart = FinderChart;", "FinderChart.load = function (url)", "autoscaleInfoProvider: function (orig)",

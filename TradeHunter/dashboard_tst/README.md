@@ -227,6 +227,41 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-01 - v4.295: TradingView's drawing tools on every candle chart (CHART_DRAWINGS_DESIGN.md)
+
+The user: *"i need the drawing tool in the chart, the same tool in tradingview"* - on **every candle chart**, with
+lines, zones, Fibonacci, text and measure, and *"by default user see own drawing and can edit them, but can select to
+see other user drawing but cannot change other user drawings"*. `CHART_DRAWINGS_DESIGN.md` is the contract.
+
+- **One store, every chart.** The existing `chart_drawings` row per (member, symbol) and `GET/PUT /drawings/<SYM>`
+  are the store of every chart now, so a line drawn on the Option Finder chart is on the Watchlist chart of that
+  ticker and the other way round (verified in the browser). `routes/drawings.py`: the new shape types `ray` /
+  `xline` / `vline` / `fib` / `text`, an optional style `{c, w, s}` on any shape (`_clean_style`), the key `SYM@TF`
+  for an intraday chart (`?tf=5min`, `store_key`), and **`GET /drawings/<SYM>/others`** = the OTHER members' shapes
+  with the owner's name (trade setups left out; nothing in it writes). A member's PUT is scoped by `user_id` as
+  before, so nobody can change another's drawings whatever the client sends.
+- **`static/th_draw.js`** (new, shared): the TradingView rail - cursor, trend line, ray, extended line, horizontal
+  line, vertical line, rectangle, Fibonacci (0 / 23.6 / 38.2 / 50 / 61.8 / 78.6 / 100 in TradingView's level colours,
+  with the faint fills and the "0.618 (199.63)" labels), text, measure (the price change, % and bars; not stored),
+  eraser, clear all, and the **◎ others toggle** (other members' drawings under the member's own at half opacity, a
+  name tag, never selectable; remembered per browser in `th:drawOthers`). Select / handles / move / Delete /
+  Esc, double-click = a properties box (8 swatches, 1-3 px, solid / dashed, delete; a note's text), Alt+T / H / V /
+  F. Pointer listeners in the BUBBLE phase, so a host that takes the press in the capture phase (the finder's
+  line drag) wins; the rail wraps into a second column on a short chart. Mounted on the **Option Finder chart**
+  (`of_chart.attachDraw(symbol)`, the finder page and the chart's own window; the Entry / Target / Worst drag
+  keeps priority and is blocked only while a tool is active; the legend moves clear of the rail) and on the
+  **pattern detail chart** (`pattern_detail.html`: the ticker and timeframe picked, daily shapes = the shared list,
+  an intraday timeframe its own `SYM@TF` list).
+- **The MATP price chart (`_price_chart.html`) keeps its own layer, extended** with the same tools, the same look,
+  the style row in its coordinate editor, the others toggle, the measure tool and the shortcuts; the trade-setup
+  tool, the Curated page's ephemeral mode and the weekly `axis` conversion are untouched (an Opus subagent did this
+  part; verified in the browser on the Watchlist chart: Fibonacci, vertical line, measure, others).
+- Not consolidated: the two layers paint one schema; folding the MATP chart onto `th_draw.js` is a refactor of
+  the Watchlist chart for another day (design §3). Not checked in a browser: the pattern detail chart (no pattern
+  in the dev DB) - the same module as the finder chart, its wiring covered by `test_th_draw`.
+- Tests: `test_drawings` (the schema, the key, others), `test_th_draw`, `test_price_chart_drawings`,
+  `test_options_page` (the wiring needles).
+
 ### 2026-12-01 - v4.294: Option Finder chart - the "SL = 1 ATR" press reaches the button
 
 The user: *"when i press the 1 ATR the worst line did not move in the chart"*. The chart's `pointerdown` handler

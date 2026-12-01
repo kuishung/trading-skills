@@ -822,6 +822,7 @@
       </div>
       <div id="ofChart" class="relative select-none" style="height:300px"></div>
     </div>
+    <script src="/static/th_draw.js?v={{ version }}"></script>  {# v4.295: the drawing tools (CHART_DRAWINGS_DESIGN.md) #}
     <script src="/static/of_chart.js?v={{ version }}"></script>  {# v4.277: the chart, shared with its own window (/options/finder-chart); v4.286: the version in the URL so a browser never keeps an old copy after a deploy #}
     <div id="ofMsg" class="hidden rounded border border-slate-700 px-3 py-2 text-xs text-slate-300"></div>
     <div id="ofInfo" class="hidden text-[11px] text-slate-400 leading-snug"></div>
@@ -2190,6 +2191,7 @@
       if (!OFC.inst) OFC.inst = new THFinderChart($('ofChart'), {onDrag: ofcApply, onUnlock: ofUnlockEntry});
       if (OFC.sym === sym) { ofcSync(); return; }
       OFC.sym = sym;
+      OFC.inst.attachDraw(sym);            // v4.295: the member's drawings of this ticker, the TradingView tools
       $('ofChartNote').textContent = 'loading ' + sym + '\u2026';
       return getJSON('/matp/' + encodeURIComponent(sym) + '/prices').then(function (j) {
         if (OFC.sym !== sym) return;

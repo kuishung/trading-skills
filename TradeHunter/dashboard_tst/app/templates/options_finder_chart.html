@@ -25,6 +25,7 @@
   <div id="fcChart" class="flex-1 min-h-0 rounded border border-slate-800 bg-slate-950/30 relative select-none"></div>
 </div>
 
+<script src="/static/th_draw.js?v={{ version }}"></script>  {# v4.295: the drawing tools (CHART_DRAWINGS_DESIGN.md) #}
 <script src="/static/of_chart.js?v={{ version }}"></script>
 <script>
 (function () {
@@ -55,6 +56,7 @@
       .then(function (j) {
         if (S.sym !== sym) return;
         var n = S.inst.setBars((j && j.bars) || []);
+        S.inst.attachDraw(sym);                                                  // v4.295: the drawing tools
         S.inst.setEarnings((j && j.earnings) || [], j && j.next_earnings);     // v4.286: the E marks
         $('fcNote').textContent = n ? 'daily · to ' + j.bars[j.bars.length - 1].time : 'no bars for ' + sym;
         if (S.state) S.inst.setPrices(S.state);

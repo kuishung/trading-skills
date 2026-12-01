@@ -4,12 +4,20 @@ The drawing overlay in ``_price_chart.html`` used to persist to browser
 localStorage, which meant the shapes were stranded on whichever PC drew them.
 These two endpoints move them to the DB so they travel with the account.
 
-  GET  /drawings/{symbol}      -> {"shapes": [...]}
-  PUT  /drawings/{symbol}      -> replace this symbol's shapes, returns the stored list
+  GET  /drawings/{symbol}?tf=  -> {"shapes": [...]}
+  PUT  /drawings/{symbol}?tf=  -> replace this symbol's shapes, returns the stored list
+  GET  /drawings/{symbol}/others?tf= -> other members' shapes on this key, read-only (v4.295)
   GET/PUT /drawings/trade-prefs -> this member's entry offset, account value, risk %
 
-Both are session-authenticated (``require_user``) and scoped by ``user_id`` on
-every read and write — one member can never see or modify another's drawings.
+All are session-authenticated (``require_user``) and every WRITE is scoped by
+``user_id`` — one member can never modify another's drawings. Reads of others'
+drawings (v4.295, CHART_DRAWINGS_DESIGN.md §2.3) are explicit, by the ``/others``
+route, and carry the owner's name.
+
+v4.295: the key is the symbol for daily bars (every existing drawing is found) and
+``SYM@TF`` for an intraday chart (``tf`` = 5min / 3min / 1min); the new shape
+types ray / xline / vline / fib / text and an optional style ``{c, w, s}`` on any
+shape (CHART_DRAWINGS_DESIGN.md §2.2).
 
 The PUT body is REVALIDATED here rather than trusted: the client is the only
 writer today, but a JSON column will happily swallow anything, and a malformed
@@ -18,7 +26,9 @@ page load. ``_clean_shapes`` keeps only well-formed shapes and caps the count.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends, HTTPException, status
+import re
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from ..db import get_db
@@ -28,9 +38,15 @@ from ..services import trade_prefs as tp
 
 router = APIRouter(prefix="/drawings", tags=["drawings"])
 
-SHAPE_TYPES = ("hline", "tline", "rect", "trade")
+SHAPE_TYPES = ("hline", "tline", "rect", "trade",
+               "ray", "xline", "vline", "fib", "text")      # v4.295: the TradingView set
+TWO_POINT = ("tline", "rect", "ray", "xline", "fib")
 MAX_SHAPES = 200          # a chart past this is noise, not analysis
 MAX_SYMBOL_LEN = 20
+MAX_TEXT_LEN = 200
+_COLOUR = re.compile(r"^#[0-9a-fA-F]{6}$")
+_TF = re.compile(r"^[a-z0-9]{1,8}$")
+STYLES = ("solid", "dash")
 
 
 def _num(v) -> float | None:
@@ -56,6 +72,21 @@ def _clean_point(pt) -> dict | None:
     return {"t": t, "o": o if o is not None else 0.0, "p": p}
 
 
+def _clean_style(s: dict) -> dict:
+    """v4.295: the optional style of any shape - colour ``c`` (#rrggbb), width ``w`` (1-4), line style ``s``
+    (solid | dash). Anything else is dropped; a missing key means the layer's default."""
+    out: dict = {}
+    c = s.get("c")
+    if isinstance(c, str) and _COLOUR.match(c):
+        out["c"] = c.lower()
+    w = _num(s.get("w"))
+    if w is not None and 1 <= w <= 4:
+        out["w"] = w
+    if s.get("s") in STYLES:
+        out["s"] = s["s"]
+    return out
+
+
 def _clean_shapes(raw) -> list[dict]:
     """Drop anything malformed; keep at most MAX_SHAPES. Never raises."""
     if not isinstance(raw, list):
@@ -64,12 +95,22 @@ def _clean_shapes(raw) -> list[dict]:
     for s in raw[:MAX_SHAPES]:
         if not isinstance(s, dict) or s.get("type") not in SHAPE_TYPES:
             continue
+        style = _clean_style(s)
         if s["type"] == "hline":
             p = _num(s.get("p"))
             if p is not None:
-                out.append({"type": "hline", "p": p})
+                out.append({"type": "hline", "p": p, **style})
             continue
         a, b = _clean_point(s.get("a")), _clean_point(s.get("b"))
+        if s["type"] == "vline":                      # v4.295: one point, the bar matters, the price is kept
+            if a:
+                out.append({"type": "vline", "a": a, **style})
+            continue
+        if s["type"] == "text":                       # v4.295: a note at a point
+            txt = s.get("text")
+            if a and isinstance(txt, str) and txt.strip():
+                out.append({"type": "text", "a": a, "text": txt.strip()[:MAX_TEXT_LEN], **style})
+            continue
         if s["type"] == "trade":
             # a = entry anchor (a.p IS the entry price), b = the box's right edge;
             # sl / pt are plain prices. All four must be present to be usable.
@@ -98,16 +139,38 @@ def _clean_shapes(raw) -> list[dict]:
                     keep["rr"] = rr
                 out.append(keep)
             continue
-        if a and b:
-            out.append({"type": s["type"], "a": a, "b": b})
+        if a and b and s["type"] in TWO_POINT:
+            out.append({"type": s["type"], "a": a, "b": b, **style})
     return out
 
 
 def _norm_symbol(symbol: str) -> str:
     sym = (symbol or "").strip().upper()
-    if not sym or len(sym) > MAX_SYMBOL_LEN:
+    if not sym or len(sym) > MAX_SYMBOL_LEN or "@" in sym:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Bad symbol")
     return sym
+
+
+def store_key(symbol: str, tf: str | None) -> str:
+    """v4.295: the row's key - the symbol alone for daily bars (so every drawing made before the intraday charts
+    is found), ``SYM@TF`` for an intraday timeframe (its shapes are anchored to those bars and belong nowhere
+    else). The key must still fit the symbol column (20)."""
+    sym = _norm_symbol(symbol)
+    tf = (tf or "").strip().lower()
+    if tf in ("", "daily", "d", "1d"):
+        return sym
+    if not _TF.match(tf):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Bad timeframe")
+    key = sym + "@" + tf.upper()
+    if len(key) > MAX_SYMBOL_LEN:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Bad symbol")
+    return key
+
+
+def _member_name(u: User | None) -> str:
+    if u is None:
+        return "a member"
+    return (u.display_name or "").strip() or (u.email or "").split("@")[0] or "a member"
 
 
 # Declared BEFORE /{symbol}: otherwise "trade-prefs" is captured as a ticker and
@@ -147,20 +210,43 @@ def put_trade_prefs(payload: dict = Body(...),
     return {"ok": not err, "error": err, **prefs}
 
 
+@router.get("/{symbol}/others")
+def get_others_drawings(symbol: str,
+                        tf: str | None = Query(None),
+                        user: User = Depends(require_user),
+                        db: Session = Depends(get_db)) -> dict:
+    """v4.295: every OTHER member's shapes on this key, read-only, with the owner's name - for the toolbar's
+    "others" toggle (CHART_DRAWINGS_DESIGN.md §2.3). The member's own list is never in here; nothing in this
+    route writes."""
+    key = store_key(symbol, tf)
+    rows = (db.query(ChartDrawing)
+              .filter(ChartDrawing.symbol == key, ChartDrawing.user_id != user.id)
+              .all())
+    members = []
+    for r in rows:
+        shapes = [s for s in (r.shapes or []) if isinstance(s, dict) and s.get("type") != "trade"]
+        if shapes:
+            members.append({"id": r.user_id, "name": _member_name(r.user), "shapes": shapes})
+    members.sort(key=lambda m: (m["name"].lower(), m["id"]))
+    return {"symbol": key, "members": members}
+
+
 @router.get("/{symbol}")
 def get_drawings(symbol: str,
+                 tf: str | None = Query(None),
                  user: User = Depends(require_user),
                  db: Session = Depends(get_db)) -> dict:
-    sym = _norm_symbol(symbol)
+    key = store_key(symbol, tf)
     row = (db.query(ChartDrawing)
-             .filter(ChartDrawing.user_id == user.id, ChartDrawing.symbol == sym)
+             .filter(ChartDrawing.user_id == user.id, ChartDrawing.symbol == key)
              .one_or_none())
-    return {"symbol": sym, "shapes": (row.shapes if row else []) or []}
+    return {"symbol": key, "shapes": (row.shapes if row else []) or []}
 
 
 @router.put("/{symbol}")
 def put_drawings(symbol: str,
                  payload: dict = Body(...),
+                 tf: str | None = Query(None),
                  user: User = Depends(require_user),
                  db: Session = Depends(get_db)) -> dict:
     """Replace this symbol's shapes for this user.
@@ -169,7 +255,7 @@ def put_drawings(symbol: str,
     INSERT OR REPLACE), per the platform's data-handling rule — the same code
     has to run unchanged against Postgres.
     """
-    sym = _norm_symbol(symbol)
+    sym = store_key(symbol, tf)
     shapes = _clean_shapes(payload.get("shapes"))
     row = (db.query(ChartDrawing)
              .filter(ChartDrawing.user_id == user.id, ChartDrawing.symbol == sym)
