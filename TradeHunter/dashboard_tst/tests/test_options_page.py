@@ -2408,7 +2408,7 @@ def test_the_price_says_where_it_came_from(client, fake):
     html = client.get("/options").text
     sp = html[html.index("function spotSource(j) {"):html.index("function infoHead(el, j, detail) {")]
     for needle in ("if (src === 'close') return ['official close'", "if (src === 'parity') return ['estimated from options'",
-                   "official close is published at 20:00 ET (08:00 MYT)", "if (src === 'massive') return ['stock quote, 15-min delayed'",
+                   "official close is read at 20:10 ET (08:10 MYT in US summer time, 09:10 in winter)", "if (src === 'massive') return ['stock quote, 15-min delayed'",
                    "if (j && j.source === 'history') return ['close of '"):
         assert needle in sp, needle
     assert "timeZone: 'America/New_York'" in html and ".vol-head-src.est { color: #d97706; }" in html
