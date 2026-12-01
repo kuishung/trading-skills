@@ -238,6 +238,7 @@
   // v4.286: a double-click on a line opens a small box at the line to TYPE its price. Enter applies it (through
   // onDrag, as a drag would - the Entry unlocks first, as a drag does); Esc, a click elsewhere or a blur cancels.
   FinderChart.prototype._dbl = function (ev) {
+    if (this.editor && this.editor.contains(ev.target)) return;   // v4.294: a double-click inside the box is its own
     if (!this._vals().length) return;
     var k = this._hit(this._y(ev));
     if (!k) return;
@@ -324,7 +325,7 @@
     var long = !(this.prices.target > 0) || !(this.prices.entry > 0) || this.prices.target >= this.prices.entry;
     var worst = Math.round((long ? entry - mult * a : entry + mult * a) * 100) / 100;
     if (!(worst > 0)) return;
-    if (typedEntry > 0 && Math.abs(typedEntry - this.prices.entry) > 1e-9) {
+    if (typedEntry > 0 && Math.abs(typedEntry - this.prices.entry) >= 0.005) {   // v4.294: the box shows cents
       if (this.lock && this.opts.onUnlock) this.opts.onUnlock();
       if (this.opts.onDrag) this.opts.onDrag('entry', typedEntry);
     }
@@ -431,6 +432,10 @@
 
   FinderChart.prototype._down = function (ev) {
     if (this.editor && !this.editor.contains(ev.target)) this._closeEditor();   // v4.286: a click elsewhere closes the box
+    // v4.294: a press INSIDE the box (its input, its "SL = 1 ATR" button) is the box's own - these capture-phase
+    // handlers run before the button's, and the box sits on the line's y, so without this the press was taken
+    // as the start of a drag of that line, the pointer was captured and the button's click never came
+    if (this.editor && this.editor.contains(ev.target)) return;
     if (ev.button !== 0 || !this._vals().length) return;
     var k = this._hit(this._y(ev));
     if (!k) return;

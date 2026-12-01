@@ -2399,7 +2399,11 @@ def test_the_finder_chart_window_and_the_shared_chart_script(client, fake):
                    "var long = !(this.prices.target > 0) || !(this.prices.entry > 0) || this.prices.target >= this.prices.entry;",
                    "var worst = Math.round((long ? entry - mult * a : entry + mult * a) * 100) / 100;",
                    "if (this.opts.onDrag) this.opts.onDrag('worst', worst);",
-                   "['pointerdown', 'mousedown'].forEach(function (t) { btn.addEventListener(t, function (e) { e.preventDefault(); e.stopPropagation(); }); });"):
+                   "['pointerdown', 'mousedown'].forEach(function (t) { btn.addEventListener(t, function (e) { e.preventDefault(); e.stopPropagation(); }); });",
+                   # v4.294 (user: "when i press the 1 ATR the worst line did not move"): the chart's CAPTURE-phase pointerdown took the
+                   # press on the button (the box sits on the line's y) as a drag of the line; a press inside the box is now the box's own
+                   "if (this.editor && this.editor.contains(ev.target)) return;",
+                   "if (typedEntry > 0 && Math.abs(typedEntry - this.prices.entry) >= 0.005) {"):
         assert needle in js.text, needle
     assert "OFC.inst.setEarnings((j && j.earnings) || [], j && j.next_earnings);" in client.get("/options").text
     assert "S.inst.setEarnings((j && j.earnings) || [], j && j.next_earnings);" in html

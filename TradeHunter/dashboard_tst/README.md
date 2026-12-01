@@ -227,6 +227,17 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-01 - v4.294: Option Finder chart - the "SL = 1 ATR" press reaches the button
+
+The user: *"when i press the 1 ATR the worst line did not move in the chart"*. The chart's `pointerdown` handler
+runs in the CAPTURE phase (so a line is dragged before the chart pans), and the price box sits on the line's own
+y: a press on the button was taken as the start of a drag of that line, the pointer was captured by the chart
+element and the button's click never came (v4.293's check had used a programmatic click, which skips the pointer
+path). `_down` and `_dbl` now return at once for a press inside the box (its input or its button) - verified with
+a real double-click and a real click in the browser: the Worst line moves to Entry - 1 ATR. Also: the typed Entry
+counts as changed only when it differs by a cent (the box shows cents; a float tail no longer re-applied and
+unlocked the Entry). Test: `test_options_page` (needles).
+
 ### 2026-12-01 - v4.293: Option Finder chart - "SL = 1 ATR" in the Entry's price box
 
 The user: *"in the option finder chart when double click on entry, i need to be able to click a button to make the SL
