@@ -227,6 +227,26 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-01 - v4.303: Discussions - responsive, "just like normal chat page"
+
+The user: *"the discussion page when a button is click, it seems slow and have to wait, can you make it
+responsive"* - *"just like normal chat page"*. Three things made every click wait:
+
+- **A live Discord read on every click.** The page, the chat strip and every 4-second poll re-read the Discord
+  thread INLINE when it was over 10 s old - a chat round trip before the answer. Now `discussions.poke_sync`
+  asks for that read in a daemon thread with its own session (one at a time per discussion, only once the sync
+  thread runs in this process - `discussion_sync.is_running`) and the response comes from what is stored; the next
+  poll shows what the re-read found. The sync thread's own 60-second Discord pass and the Telegram long-poll are
+  unchanged.
+- **A post waited for its two mirrors.** `discussions.post` now stores the message, answers, and mirrors it into
+  Discord / Telegram AFTER the response (`mirror_app_post_bg` on FastAPI's `BackgroundTasks`, its own session) when
+  the sync thread runs; without one (the tests, a PC with the sync switched off) it mirrors inline as before.
+- **Picking a thread reloaded the whole page.** The right pane is a fragment, `_discussion_pane.html`
+  (`GET /discussions/<id>/pane`): the list's links swap it in with HTMX and push the URL, the chat window mounts
+  itself in the swapped pane, and the picked row is marked. The previews of the list come from ONE query
+  (`last_messages`) instead of one per thread.
+- Tests: `test_discussions` (the pane, the post answered before its mirror, no inline read).
+
 ### 2026-12-01 - v4.302: Discussions - an admin deletes a thread; the setup's chart in a new window
 
 The user: *"in the discussion menu 1. admin can delete a thread 2. we need a button to open the chart of the setup

@@ -1,0 +1,61 @@
+{# v4.303 (user: "the discussion page when a button is click, it seems slow ... just like normal chat page"): the
+   right-hand pane of the Discussions page - the picked thread's header, its menu and the chat window - as a
+   fragment, so picking a thread in the list swaps ONLY this in (GET /discussions/<id>/pane) instead of reloading
+   the page. Context: user, sel, kind, status, setup_chart_url, kind_labels, subject_url_of, chat. #}
+{% set PAL = ['#e17076', '#7bc862', '#e5ca77', '#65aadd', '#a695e7', '#ee7aae', '#6ec9cb', '#faa774'] %}   {# the avatar colours, as the page defines them #}
+      {% if sel %}
+      {% set sav = (sel.ref|upper)[:4] if sel.kind == 'company' and sel.ref else (kind_labels[sel.kind] or sel.kind or '?')[:1]|upper %}
+      <div class="px-4 py-2 border-b border-slate-800 flex items-center gap-3 shrink-0">
+        <span class="dsh-av" style="background:{{ PAL[sel.id % 8] }}{% if sav|length > 2 %};font-size:11px{% endif %}">{{ sav }}</span>
+        <div class="min-w-0 flex-1">
+          <h2 class="text-[15px] font-semibold text-slate-100 truncate">{{ sel.title }}</h2>
+          <div class="flex items-center gap-1.5 text-[11.5px] text-slate-500 truncate">
+            <span>{{ kind_labels[sel.kind] }}</span>
+            {% if sel.ref %}&middot; {% set su = subject_url_of(sel.kind, sel.ref) %}{% if su %}<a href="{{ su }}" class="text-emerald-300 hover:underline">{{ sel.ref }} &#8599;</a>{% else %}<span>{{ sel.ref }}</span>{% endif %}{% endif %}
+            <span>&middot; {{ sel.n_contributions or 0 }} message{{ '' if (sel.n_contributions or 0) == 1 else 's' }}</span>
+            <span class="hidden md:inline">&middot; opened {{ sel.created_at.strftime('%Y-%m-%d') if sel.created_at else '' }}{% if sel.creator %} by {{ sel.creator.display_name or sel.creator.email }}{% endif %}</span>
+            {% if sel.status != 'open' %}<span class="px-1.5 rounded bg-slate-800 text-slate-400">closed</span>{% endif %}
+          </div>
+        </div>
+        {% if setup_chart_url %}
+        {# v4.302 (user: "we need a button to open the chart of the setup in new window") #}
+        <button type="button" onclick="window.open({{ setup_chart_url|tojson }}, 'th_setup_chart_{{ sel.id }}', 'width=1100,height=720')"
+                class="shrink-0 text-[12px] px-2.5 py-1 rounded-full border border-slate-700 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 transition"
+                title="The setup's chart with its Entry / Target / Worst lines, in a new window">Chart &#8599;</button>
+        {% endif %}
+        {% if user.can_moderate %}
+        <details class="dsh-menu relative shrink-0">
+          <summary class="list-none cursor-pointer w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:bg-slate-800/60 hover:text-slate-200 text-xl leading-none" title="More">&#8942;</summary>
+          <div class="absolute right-0 mt-1 w-56 rounded-lg border border-slate-700 bg-slate-900 shadow-xl py-1 z-20 text-[13px]">
+            <button type="button" hx-post="/discussions/{{ sel.id }}/sync" hx-target="#dscbox" hx-swap="innerHTML"
+                    onclick="this.closest('details').removeAttribute('open')"
+                    class="w-full text-left px-3 py-1.5 text-slate-300 hover:bg-slate-800/70" title="re-read the Discord thread now">Refresh from Discord</button>
+            {% if sel.status == 'open' %}
+            <form method="post" action="/discussions/{{ sel.id }}/close"><button class="w-full text-left px-3 py-1.5 text-rose-300 hover:bg-slate-800/70">Close the discussion</button></form>
+            {% else %}
+            <form method="post" action="/discussions/{{ sel.id }}/reopen"><button class="w-full text-left px-3 py-1.5 text-emerald-300 hover:bg-slate-800/70">Reopen the discussion</button></form>
+            {% endif %}
+            {% if user.is_admin %}
+            {# v4.302 (user: "admin can delete a thread") #}
+            <form method="post" action="/discussions/{{ sel.id }}/delete"
+                  onsubmit="return confirm('Delete this thread for good? Its messages and photos go, and the Discord thread and the Telegram topic are deleted too.')">
+              <button class="w-full text-left px-3 py-1.5 text-rose-400 hover:bg-slate-800/70 border-t border-slate-800 mt-1 pt-2">Delete the thread</button>
+            </form>
+            {% endif %}
+          </div>
+        </details>
+        {% endif %}
+      </div>
+      {% if sel.channel_errors %}
+      <div class="px-4 py-2 border-b border-rose-500/30 bg-rose-500/5 text-[12px] text-rose-200 shrink-0">
+        {% for ch, why in sel.channel_errors.items() %}<div><b>{{ ch|capitalize }}</b> was not opened: {{ why }}</div>{% endfor %}
+      </div>
+      {% endif %}
+      <div id="dscbox" class="flex-1 min-h-0 flex flex-col">
+        {% with d=chat.d, messages=chat.messages, links=chat.links, can_moderate=chat.can_moderate, me=chat.me %}{% include "_discussion_chat.html" %}{% endwith %}
+      </div>
+      {% else %}
+      <div class="flex-1 flex items-center justify-center text-[13px] text-slate-500 px-6 text-center">
+        {% if user.can_moderate %}Open a discussion on the left: it becomes a thread in Discord and a topic in Telegram, and what members write there shows here.{% else %}Select a discussion to start messaging.{% endif %}
+      </div>
+      {% endif %}

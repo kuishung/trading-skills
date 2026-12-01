@@ -197,7 +197,16 @@ def test_the_page_the_strip_and_the_health_card(engine, db, mod, user, fake_chat
         # v4.288: the fragment is the chat window's shell + its boot JSON (the messages inside), no HTMX self-poll
         assert "my view" in frag and 'data-did="%d"' % did in frag and 'id="dsc-boot-%d"' % did in frag
         assert 'hx-get="/discussions/%d/chat"' % did not in frag
-        assert "looks strong" in c.get(f"/discussions/{did}/chat").text          # the Discord sync ran on read
+        # v4.303: the chat no longer reads Discord inline (the sync thread does, or a background poke once it runs)
+        assert "looks strong" not in c.get(f"/discussions/{did}/chat").text
+        assert discussions.sync_discord(db, db.get(models.Discussion, did)) == 1
+        assert "looks strong" in c.get(f"/discussions/{did}/chat").text
+        # v4.303: a thread is picked without a page reload - the pane fragment, pushed as the page URL
+        page = c.get(f"/discussions?id={did}&status=all").text
+        assert 'hx-get="/discussions/%d/pane?kind=&status=all"' % did in page and 'hx-target="#dsc-pane"' in page
+        assert 'id="dsc-pane"' in page
+        pane = c.get(f"/discussions/{did}/pane", params={"status": "all"}).text
+        assert "CPI week" in pane and 'id="dsc-boot-%d"' % did in pane and "<html" not in pane
         assert c.post(f"/discussions/{did}/close").status_code == 303
         assert "This discussion is closed" in c.get(f"/discussions/{did}/chat").text
         health = c.get("/discussions/health").text
@@ -223,6 +232,7 @@ def test_the_study_chat_reads_through_the_discussion(engine, db, mod, fake_chats
         assert c.post(f"/studies/{s.id}/discord-thread").status_code == 303
         d = discussions.for_subject(db, "setup", str(s.id))
         assert d is not None and d.discord_thread_id == "th1" and d.telegram_topic_id == "55"
+        discussions.sync_discord(db, d)                                        # v4.303: no inline read any more
         html = c.get(f"/studies/{s.id}/chat").text
         assert "Reply in Discord" in html and "Reply in Telegram" in html and "looks strong" in html
         frag = c.post(f"/studies/{s.id}/comment", data={"body": "noted"}, headers={"HX-Request": "true"}).text
@@ -381,6 +391,23 @@ def test_an_admin_deletes_a_thread_and_an_option_discussion_has_a_chart_button(d
     assert db.get(models.OptionStudy, sid).discussion_id is None
     assert deleted == ["th1"]
     assert fake_chats["tg"][-1][0] == "deleteForumTopic" and fake_chats["tg"][-1][1]["message_thread_id"] == 55
+
+
+def test_a_post_is_answered_first_and_mirrored_after_when_a_scheduler_is_given(db, mod, fake_chats):  # noqa: F811
+    """v4.303: with ``background`` the post is stored and returned before the chats are written."""
+    d = discussions.open_discussion(db, kind="topic", ref=None, title="Speed", body="x", user=mod, channels=("discord", "telegram"))
+    n_posts, n_tg = len(fake_chats["discord_posts"]), len(fake_chats["tg"])
+    scheduled = []
+    c = discussions.post(db, d, "quick one", mod, background=lambda fn, *a: scheduled.append((fn, a)))
+    assert c is not None and c.mirrored is None and len(fake_chats["discord_posts"]) == n_posts   # nothing sent yet
+    assert len(scheduled) == 1 and scheduled[0][0] is discussions.mirror_app_post_bg and scheduled[0][1][0] == c.id
+    discussions.mirror_app_post(db, c.id, None, None)                                              # what the task does
+    db.expire_all()
+    assert fake_chats["discord_posts"][-1] == ("th1", "Mod: quick one") and fake_chats["tg"][-1][0] == "sendMessage"
+    assert db.get(models.Contribution, c.id).mirrored == {"discord": True, "telegram": "101"}
+    assert len(fake_chats["tg"]) == n_tg + 1
+    # without the sync thread the route mirrors inline, so a test sees the copies at once
+    assert discussions.poke_sync(d) is False
 
 
 def test_discord_sync_keeps_an_image_attachment(db, mod, fake_chats, monkeypatch, tmp_path):  # noqa: F811

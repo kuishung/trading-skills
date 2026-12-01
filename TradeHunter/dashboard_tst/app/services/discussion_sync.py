@@ -198,6 +198,12 @@ def _loop() -> None:
             time.sleep(IDLE_SLEEP_S)
 
 
+def is_running() -> bool:
+    """v4.303: True once the sync thread was started in this process - the routes then hand slow chat work
+    (a Discord re-read, the mirror of an app post) to the background instead of doing it inline."""
+    return _started
+
+
 def start_background() -> bool:
     """Start the sync thread once per process. False when switched off or already running."""
     global _started

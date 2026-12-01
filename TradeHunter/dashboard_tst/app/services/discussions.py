@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import html as _html
+import threading
 import logging
 import re as _re
 from pathlib import Path
@@ -243,10 +244,16 @@ def delete(db: Session, d: Discussion) -> dict:
 
 # ─────────────────────────────────────── posting ───────────────────────────────────────
 
-def post(db: Session, d: Discussion, text: str, user: User | None, *, reply_to: int | None = None) -> Contribution | None:
+def post(db: Session, d: Discussion, text: str, user: User | None, *, reply_to: int | None = None,
+         background=None) -> Contribution | None:
     """An app post: stored, then mirrored as "Name: text" into every chat the discussion has. v4.288:
     ``reply_to`` = the id of a stored contribution the post answers - kept as the reply link and mirrored
-    as a REPLY in the chat that message lives in (or was mirrored into)."""
+    as a REPLY in the chat that message lives in (or was mirrored into).
+
+    v4.303 (user: "the discussion page when a button is click, it seems slow ... just like normal chat page"):
+    the mirror is the slow part (two chat round trips), so with ``background`` (a scheduler such as
+    FastAPI's ``BackgroundTasks.add_task``) the post is stored and ANSWERED first and mirrored after, in its
+    own session; without one it is mirrored inline, as before (the tests, a PC without the sync thread)."""
     text = (text or "").strip()[:MAX_TEXT]
     if not text:
         return None
@@ -261,26 +268,96 @@ def post(db: Session, d: Discussion, text: str, user: User | None, *, reply_to: 
     db.add(c)
     db.flush()
     c.external_id = f"app:{c.id}"
+    c.mirrored = None
+    d.n_contributions = (d.n_contributions or 0) + 1
+    d.last_activity_at = c.posted_at
+    db.commit()
+    ref_d, ref_t = _chat_id_of(ref, "discord"), _chat_id_of(ref, "telegram")
+    if background is not None:
+        background(mirror_app_post_bg, c.id, ref_d, ref_t)
+    else:
+        mirror_app_post(db, c.id, ref_d, ref_t)
+    return c
+
+
+def mirror_app_post(db: Session, cid: int, ref_discord: str | None = None, ref_telegram: str | None = None) -> dict:
+    """v4.303: copy a stored app post into the discussion's chats as "Name: text" (a reply where the answered
+    message lives); what was done is kept on the contribution's ``mirrored`` map. Never raises."""
+    c = db.get(Contribution, cid)
+    d = db.get(Discussion, c.discussion_id) if c is not None else None
+    if c is None or d is None:
+        return {}
     mirrored: dict = {}
-    line = f"{by}: {text}"
+    line = f"{c.author_name or 'member'}: {c.text}"
     if d.discord_thread_id and discord.bot_configured():
         try:
-            mirrored["discord"] = bool(discord.post_thread_message(d.discord_thread_id, line[:1900],
-                                                                   reply_to=_chat_id_of(ref, "discord")))
+            mirrored["discord"] = bool(discord.post_thread_message(d.discord_thread_id, line[:1900], reply_to=ref_discord))
         except Exception as exc:  # noqa: BLE001
             mirrored["discord"] = f"error: {exc}"[:200]
     if d.telegram_chat_id and d.telegram_topic_id and telegram.configured():
         try:
             m = telegram.send_message(_html.escape(line), chat_id=d.telegram_chat_id, thread_id=d.telegram_topic_id,
-                                      reply_to=_chat_id_of(ref, "telegram"))
+                                      reply_to=ref_telegram)
             mirrored["telegram"] = str(m.get("message_id") or True)
         except telegram.TelegramError as exc:
             mirrored["telegram"] = f"error: {exc}"[:200]
     c.mirrored = mirrored or None
-    d.n_contributions = (d.n_contributions or 0) + 1
-    d.last_activity_at = c.posted_at
     db.commit()
-    return c
+    return mirrored
+
+
+def mirror_app_post_bg(cid: int, ref_discord: str | None = None, ref_telegram: str | None = None) -> None:
+    """The background form of ``mirror_app_post``: its own session, after the response went out."""
+    from ..db import SessionLocal  # noqa: PLC0415
+
+    db = SessionLocal()
+    try:
+        mirror_app_post(db, cid, ref_discord, ref_telegram)
+    except Exception as exc:  # noqa: BLE001 - the post is stored; the mirror is best-effort
+        log.warning("mirror of app post %s failed: %s", cid, exc)
+    finally:
+        db.close()
+
+
+_POKED: set = set()
+_POKE_LOCK = threading.Lock()
+
+
+def poke_sync(d: Discussion, *, min_age_s: float = 10.0) -> bool:
+    """v4.303: ask for a Discord re-read of ``d`` WITHOUT waiting for it - a daemon thread with its own session,
+    one at a time per discussion - when the thread was last read over ``min_age_s`` ago. Only once the sync
+    thread runs in this process (``discussion_sync.is_running``); the next 4-second poll shows what it read.
+    Before this the page, the chat strip and every poll read Discord inline, and each click waited on it."""
+    from . import discussion_sync as _sync_mod  # noqa: PLC0415
+
+    if not (d is not None and d.discord_thread_id and discord.bot_configured() and _sync_mod.is_running()):
+        return False
+    age = (_utcnow() - d.last_synced_at).total_seconds() if d.last_synced_at else 1e9
+    if age <= min_age_s:
+        return False
+    did = d.id
+    with _POKE_LOCK:
+        if did in _POKED:
+            return False
+        _POKED.add(did)
+
+    def run():
+        from ..db import SessionLocal  # noqa: PLC0415
+
+        db = SessionLocal()
+        try:
+            row = db.get(Discussion, did)
+            if row is not None:
+                sync_discord(db, row)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("background Discord read of discussion %s failed: %s", did, exc)
+        finally:
+            db.close()
+            with _POKE_LOCK:
+                _POKED.discard(did)
+
+    threading.Thread(target=run, daemon=True, name=f"discussion-poke-{did}").start()
+    return True
 
 
 # ─────────────────────────────────────── reading ───────────────────────────────────────
@@ -337,6 +414,22 @@ def last_message(db: Session, d: Discussion) -> Contribution | None:
     """The newest contribution (the Discussions page's chat list preview)."""
     return (db.query(Contribution).filter(Contribution.discussion_id == d.id)
             .order_by(Contribution.posted_at.desc(), Contribution.id.desc()).first())
+
+
+def last_messages(db: Session, rows: list) -> dict:
+    """v4.303: the newest contribution of EVERY listed discussion in one query (the chat list used one per row):
+    ``{discussion_id: Contribution}``."""
+    from sqlalchemy import func  # noqa: PLC0415
+
+    ids = [d.id for d in rows]
+    if not ids:
+        return {}
+    sub = (db.query(Contribution.discussion_id.label("did"), func.max(Contribution.id).label("cid"))
+             .filter(Contribution.discussion_id.in_(ids)).group_by(Contribution.discussion_id).subquery())
+    out = {}
+    for c in db.query(Contribution).join(sub, Contribution.id == sub.c.cid).all():
+        out[c.discussion_id] = c
+    return out
 
 
 def recent_for_sync(db: Session, *, days: int = SYNC_WINDOW_DAYS) -> list[Discussion]:

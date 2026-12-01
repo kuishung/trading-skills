@@ -70,6 +70,8 @@
         {% set av_txt = (d.ref|upper)[:4] if d.kind == 'company' and d.ref else (kind_labels[d.kind] or d.kind or '?')[:1]|upper %}
         {% set last_iso = d.last_at_iso|default('', true) or ((d.last_activity_at.isoformat() ~ 'Z') if d.last_activity_at else '') %}
         <a href="/discussions?id={{ d.id }}&kind={{ kind }}&status={{ status }}"
+           hx-get="/discussions/{{ d.id }}/pane?kind={{ kind }}&status={{ status }}" hx-target="#dsc-pane" hx-swap="innerHTML"
+           hx-push-url="/discussions?id={{ d.id }}&kind={{ kind }}&status={{ status }}"
            data-did="{{ d.id }}" data-last-id="{{ d.last_id|default(0, true) }}" data-last-me="{{ 1 if d.last_me|default(false, true) else 0 }}"
            class="dsl-row flex items-center gap-2.5 mx-1.5 px-2 py-2 rounded-lg hover:bg-slate-800/50 {% if sel and sel.id == d.id %}dsl-sel{% endif %}">
           <span class="dsl-av" style="background:{{ PAL[d.id % 8] }}{% if av_txt|length > 2 %};font-size:12px{% endif %}">{{ av_txt }}</span>
@@ -92,68 +94,20 @@
       </div>
     </section>
 
-    {# ── right: the picked discussion ── #}
-    <section class="flex flex-col min-h-0 overflow-hidden">
-      {% if sel %}
-      {% set sav = (sel.ref|upper)[:4] if sel.kind == 'company' and sel.ref else (kind_labels[sel.kind] or sel.kind or '?')[:1]|upper %}
-      <div class="px-4 py-2 border-b border-slate-800 flex items-center gap-3 shrink-0">
-        <span class="dsh-av" style="background:{{ PAL[sel.id % 8] }}{% if sav|length > 2 %};font-size:11px{% endif %}">{{ sav }}</span>
-        <div class="min-w-0 flex-1">
-          <h2 class="text-[15px] font-semibold text-slate-100 truncate">{{ sel.title }}</h2>
-          <div class="flex items-center gap-1.5 text-[11.5px] text-slate-500 truncate">
-            <span>{{ kind_labels[sel.kind] }}</span>
-            {% if sel.ref %}&middot; {% set su = subject_url_of(sel.kind, sel.ref) %}{% if su %}<a href="{{ su }}" class="text-emerald-300 hover:underline">{{ sel.ref }} &#8599;</a>{% else %}<span>{{ sel.ref }}</span>{% endif %}{% endif %}
-            <span>&middot; {{ sel.n_contributions or 0 }} message{{ '' if (sel.n_contributions or 0) == 1 else 's' }}</span>
-            <span class="hidden md:inline">&middot; opened {{ sel.created_at.strftime('%Y-%m-%d') if sel.created_at else '' }}{% if sel.creator %} by {{ sel.creator.display_name or sel.creator.email }}{% endif %}</span>
-            {% if sel.status != 'open' %}<span class="px-1.5 rounded bg-slate-800 text-slate-400">closed</span>{% endif %}
-          </div>
-        </div>
-        {% if setup_chart_url %}
-        {# v4.302 (user: "we need a button to open the chart of the setup in new window") #}
-        <button type="button" onclick="window.open({{ setup_chart_url|tojson }}, 'th_setup_chart_{{ sel.id }}', 'width=1100,height=720')"
-                class="shrink-0 text-[12px] px-2.5 py-1 rounded-full border border-slate-700 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 transition"
-                title="The setup's chart with its Entry / Target / Worst lines, in a new window">Chart &#8599;</button>
-        {% endif %}
-        {% if user.can_moderate %}
-        <details class="dsh-menu relative shrink-0">
-          <summary class="list-none cursor-pointer w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:bg-slate-800/60 hover:text-slate-200 text-xl leading-none" title="More">&#8942;</summary>
-          <div class="absolute right-0 mt-1 w-56 rounded-lg border border-slate-700 bg-slate-900 shadow-xl py-1 z-20 text-[13px]">
-            <button type="button" hx-post="/discussions/{{ sel.id }}/sync" hx-target="#dscbox" hx-swap="innerHTML"
-                    onclick="this.closest('details').removeAttribute('open')"
-                    class="w-full text-left px-3 py-1.5 text-slate-300 hover:bg-slate-800/70" title="re-read the Discord thread now">Refresh from Discord</button>
-            {% if sel.status == 'open' %}
-            <form method="post" action="/discussions/{{ sel.id }}/close"><button class="w-full text-left px-3 py-1.5 text-rose-300 hover:bg-slate-800/70">Close the discussion</button></form>
-            {% else %}
-            <form method="post" action="/discussions/{{ sel.id }}/reopen"><button class="w-full text-left px-3 py-1.5 text-emerald-300 hover:bg-slate-800/70">Reopen the discussion</button></form>
-            {% endif %}
-            {% if user.is_admin %}
-            {# v4.302 (user: "admin can delete a thread") #}
-            <form method="post" action="/discussions/{{ sel.id }}/delete"
-                  onsubmit="return confirm('Delete this thread for good? Its messages and photos go, and the Discord thread and the Telegram topic are deleted too.')">
-              <button class="w-full text-left px-3 py-1.5 text-rose-400 hover:bg-slate-800/70 border-t border-slate-800 mt-1 pt-2">Delete the thread</button>
-            </form>
-            {% endif %}
-          </div>
-        </details>
-        {% endif %}
-      </div>
-      {% if sel.channel_errors %}
-      <div class="px-4 py-2 border-b border-rose-500/30 bg-rose-500/5 text-[12px] text-rose-200 shrink-0">
-        {% for ch, why in sel.channel_errors.items() %}<div><b>{{ ch|capitalize }}</b> was not opened: {{ why }}</div>{% endfor %}
-      </div>
-      {% endif %}
-      <div id="dscbox" class="flex-1 min-h-0 flex flex-col">
-        {% with d=chat.d, messages=chat.messages, links=chat.links, can_moderate=chat.can_moderate, me=chat.me %}{% include "_discussion_chat.html" %}{% endwith %}
-      </div>
-      {% else %}
-      <div class="flex-1 flex items-center justify-center text-[13px] text-slate-500 px-6 text-center">
-        {% if user.can_moderate %}Open a discussion on the left: it becomes a thread in Discord and a topic in Telegram, and what members write there shows here.{% else %}Select a discussion to start messaging.{% endif %}
-      </div>
-      {% endif %}
+    {# ── right: the picked discussion ── (v4.303: a fragment, swapped in per thread) #}
+    <section id="dsc-pane" class="flex flex-col min-h-0 overflow-hidden">
+      {% include "_discussion_pane.html" %}
     </section>
   </div>
 </div>
 <script>(function () {
+  // v4.303: a picked thread swaps the right pane in (no page reload) - mark the row as the one on screen
+  document.body.addEventListener('htmx:afterSwap', function (e) {
+    if (!e.detail || !e.detail.target || e.detail.target.id !== 'dsc-pane') return;
+    var m = /\/discussions\/(\d+)\/pane/.exec((e.detail.pathInfo && e.detail.pathInfo.requestPath) || '');
+    if (!m) return;
+    document.querySelectorAll('#dsc-list .dsl-row').forEach(function (r) { r.classList.toggle('dsl-sel', r.getAttribute('data-did') === m[1]); });
+  });
   var DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   // Telegram's list times: HH:MM today, the weekday within the week, else the date
