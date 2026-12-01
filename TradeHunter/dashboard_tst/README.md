@@ -227,6 +227,16 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-01 - v4.298: drawing tools - the price typed in on a double-click
+
+The user: *"in the drawing tool of the chart, if the tool are drawing in price level when double click user can
+adjust the value by typing in"*. `static/th_draw.js` (the Option Finder and pattern charts): the double-click
+box now opens with the shape's price(s) as inputs - a horizontal line's price, the A and B prices of a trend line /
+ray / extended line / rectangle / Fibonacci, a note's anchor price - the first one focused and selected, so a
+double-click then a number moves the line; Enter applies and saves, Esc closes, the colour / width / style row
+stays. The Watchlist chart's own editor already offered this (its coordinate editor has the price and date per
+point). Test: `test_th_draw`.
+
 ### 2026-12-01 - v4.297: Option Finder chart - the MATP calculation day too
 
 The user: *"it does not show in the option finder chart"* (after v4.296 put "cal dd.mm.yyyy" under the MATP label

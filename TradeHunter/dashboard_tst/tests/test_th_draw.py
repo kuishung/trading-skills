@@ -17,7 +17,11 @@ def test_the_layer_has_the_tools_the_store_and_the_others_toggle():
                    "THDraw.prototype.busy = function ()", "THDraw.prototype.setSymbol = function (sym, tf)",
                    "var KEYS = {t: 'tline', h: 'hline', v: 'vline', f: 'fib'};",      # Alt+T / H / V / F
                    "el.addEventListener('pointerdown', this._on.down);",               # bubble phase: the host's capture wins
-                   "THDraw.prototype._paintMeasure", "var SWATCHES = ["):
+                   "THDraw.prototype._paintMeasure", "var SWATCHES = [",
+                   # v4.298: the double-click box carries the price(s) to type in
+                   "inp.className = 'th-draw-price';", "if (d.type === 'hline') priceRow('Price', function () { return d.p; }",
+                   "priceRow('A', function () { return d.a.p; }", "priceRow('B', function () { return d.b.p; }",
+                   "if (first) { first.focus(); first.select(); }"):
         assert needle in js, needle
     assert "localStorage.setItem" in js and "method: 'PUT'" in js
 

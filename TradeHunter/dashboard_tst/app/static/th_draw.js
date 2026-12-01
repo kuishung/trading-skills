@@ -18,6 +18,9 @@
  * text, measure (not stored), eraser, clear all, and the "others" toggle (other members' drawings, read-only).
  * Persisted per member and ticker at GET/PUT /drawings/<SYM>?tf= with a localStorage mirror; a save pip shows the
  * PUT in flight (amber) or failed (rose).
+ * v4.298 (user: "if the tool are drawing in price level when double click user can adjust the value by typing in"):
+ * the double-click box carries the shape's price(s) as inputs - a horizontal line's price, the A and B prices of a
+ * two-point shape, a note's anchor price - Enter applies (the shape moves, the change is saved), Esc closes.
  */
 (function () {
   'use strict';
@@ -704,6 +707,38 @@
     var box = this._box(x, y);
     box.className = 'th-draw-panel';
     box.style.flexWrap = 'wrap'; box.style.maxWidth = '250px';
+    // v4.298: the price(s) typed in - the first input is focused and selected, so a double-click then a number
+    // moves the line without a mouse
+    var first = null;
+    function priceRow(label, get, set) {
+      var wrap = document.createElement('label');
+      wrap.style.cssText = 'display:flex;align-items:center;gap:4px;font-size:11px';
+      var sp = document.createElement('span'); sp.textContent = label; sp.style.cssText = 'color:#94a3b8;min-width:14px';
+      var inp = document.createElement('input');
+      inp.type = 'number'; inp.step = '0.01'; inp.min = '0.01'; inp.value = (+get()).toFixed(2); inp.className = 'th-draw-price';
+      inp.style.cssText = 'width:76px;padding:1px 4px;border-radius:3px;border:1px solid #334155;background:' +
+                          (self.light ? '#fff' : '#1e293b') + ';color:inherit;font-size:11px;font-variant-numeric:tabular-nums';
+      inp.title = 'Type the price - Enter applies, Esc closes';
+      inp.addEventListener('keydown', function (e) {
+        e.stopPropagation();
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          var v = parseFloat(inp.value);
+          if (v > 0) { set(v); self.save(); self._schedule(); }
+          self._closePanel();
+        } else if (e.key === 'Escape') { e.preventDefault(); self._closePanel(); }
+      });
+      inp.addEventListener('change', function () { var v = parseFloat(inp.value); if (v > 0) { set(v); self.save(); self._schedule(); } });
+      wrap.appendChild(sp); wrap.appendChild(inp);
+      box.appendChild(wrap);
+      if (!first) first = inp;
+    }
+    if (d.type === 'hline') priceRow('Price', function () { return d.p; }, function (v) { d.p = v; });
+    else if (d.type === 'text') priceRow('Price', function () { return d.a.p; }, function (v) { d.a.p = v; });
+    else if (d.type !== 'vline') {
+      priceRow('A', function () { return d.a.p; }, function (v) { d.a.p = v; });
+      priceRow('B', function () { return d.b.p; }, function (v) { d.b.p = v; });
+    }
     function btn(label, title, on, fn) {
       var b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.title = title;
       b.style.cssText = 'padding:1px 6px;border-radius:3px;border:1px solid ' + (on ? DEF.c : 'rgba(148,163,184,.5)') + ';background:transparent;color:inherit;font-size:11px;cursor:pointer';
@@ -732,6 +767,7 @@
     box.appendChild(del);
     this.el.appendChild(box);
     this.panel = box;
+    if (first) { first.focus(); first.select(); }
   };
   THDraw.prototype._closePanel = function () {
     if (this.panel && this.panel.parentNode) this.panel.parentNode.removeChild(this.panel);
