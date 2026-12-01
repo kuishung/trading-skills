@@ -1744,6 +1744,8 @@ def _levels_for(db, symbol) -> dict:
         out["matp"] = _wl_matp(lv.matp)
     if _wl_matp(lv.mbp) is not None:
         out["mbp"] = _wl_matp(lv.mbp)
+    if out and lv.as_of:                        # v4.297: when the level was calculated (naive UTC), for the chart's tag
+        out["as_of"] = lv.as_of.strftime("%Y-%m-%dT%H:%M:%S")
     return out
 
 

@@ -227,6 +227,16 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-01 - v4.297: Option Finder chart - the MATP calculation day too
+
+The user: *"it does not show in the option finder chart"* (after v4.296 put "cal dd.mm.yyyy" under the MATP label
+on the Watchlist chart). The finder chart draws its own MATP / MBP lines from `levels` (`routes/options_page._levels_for`,
+on the surface, cm and finder answers), which now carry `as_of` = when the level was calculated (naive UTC);
+`static/of_chart.js` puts the same small orange "cal dd.mm.yyyy" under the "MATP" label on the price axis
+(`_placeCal`, re-placed with the earnings marks on pan / zoom / resize and on the price scale's rescale), on the
+finder tab and in the chart's own window (the levels travel in the finder's state over the BroadcastChannel).
+Tests: `test_options_page` (the `as_of` in the levels, the needles).
+
 ### 2026-12-01 - v4.296: Watchlist chart - "cal dd.mm.yyyy" under the MATP label
 
 The user: *"in the chart i also need know the MATP calculated when"* - *"make it cal xx.xx.xxxx below the MATP

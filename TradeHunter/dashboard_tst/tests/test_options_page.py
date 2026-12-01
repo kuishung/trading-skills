@@ -1438,9 +1438,10 @@ def test_the_surface_apis_carry_the_tickers_matp_and_mbp(client, fake, screener_
     db.add(models.MATPLevel(symbol="AMD", exchange="NASDAQ", matp=108.0, mbp=None, status="active"))
     db.commit()
     j = client.get("/options/api/surface", params={"symbol": "amd"}).json()
-    assert j["ok"] is True and j["levels"] == {"matp": 108.0}
+    assert j["ok"] is True and j["levels"]["matp"] == 108.0 and "mbp" not in j["levels"]
+    assert len(j["levels"]["as_of"]) == 19                                  # v4.297: when it was calculated (UTC)
     j = client.get("/options/api/surface/cm", params={"symbol": "AMD", "horizons": "30,60"}).json()
-    assert j["ok"] is True and j["levels"] == {"matp": 108.0}
+    assert j["ok"] is True and j["levels"]["matp"] == 108.0 and "as_of" in j["levels"]
     # the page: a line per level between the strike rows (orange MATP, green MBP) and a tag on the nearest strike
     html = client.get("/options").text
     for needle in ("var LVL = {matp: {word: 'MATP', cls: 'vol-lvl-matp'", "function levelsBefore(st, k, n)",
@@ -2401,6 +2402,9 @@ def test_the_finder_chart_window_and_the_shared_chart_script(client, fake):
                    "if (this.opts.onDrag) this.opts.onDrag('worst', worst);",
                    # v4.295 (CHART_DRAWINGS_DESIGN.md): the drawing layer rides on the finder chart; the line drag keeps priority
                    "FinderChart.prototype.attachDraw = function (symbol)", "blocked: function () { return self.drag != null; }",
+                   # v4.297: "cal dd.mm.yyyy" under the MATP axis label, from levels.as_of
+                   "FinderChart.prototype._placeCal = function ()", "this.calTag.className = 'th-ofc-cal';",
+                   "return 'cal ' + p2(d.getDate()) + '.' + p2(d.getMonth() + 1) + '.' + d.getFullYear();",
                    "if (this.draw && this.draw.busy()) return;", "if (this.draw) this.draw.setBars(rows);",
                    "['pointerdown', 'mousedown'].forEach(function (t) { btn.addEventListener(t, function (e) { e.preventDefault(); e.stopPropagation(); }); });",
                    # v4.294 (user: "when i press the 1 ATR the worst line did not move"): the chart's CAPTURE-phase pointerdown took the

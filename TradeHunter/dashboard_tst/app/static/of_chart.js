@@ -31,11 +31,20 @@
  * Watchlist chart shows. The Entry / Target / Worst drag keeps its capture-phase priority; while a drawing tool is
  * active or a shape is grabbed (draw.busy()) the lines are not grabbed, and while a line is dragged the layer is
  * blocked.
+ * v4.297 (user: "it does not show in the option finder chart"): levels.as_of (when the MATP was calculated) puts a
+ * small orange "cal dd.mm.yyyy" under the MATP label on the price axis, as the Watchlist chart has since v4.296.
  */
 (function () {
   var COLORS = {entry: '#38bdf8', target: '#34d399', worst: '#fb7185'};
   var WORDS = {entry: 'Entry', target: 'Target', worst: 'Worst'};
   var LVL_COLORS = {matp: '#f97316', mbp: '#16a34a'};
+  function calWords(iso) {                         // v4.297: "cal 28.11.2026" - the member's local day of a UTC stamp
+    if (!iso) return '';
+    var d = new Date(/Z|[+-]\d\d:\d\d$/.test(iso) ? iso : iso + 'Z');
+    if (isNaN(d.getTime())) return '';
+    var p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+    return 'cal ' + p2(d.getDate()) + '.' + p2(d.getMonth() + 1) + '.' + d.getFullYear();
+  }
   var EMAS = [{n: 20, color: '#ef4444'}, {n: 50, color: '#22c55e'}, {n: 200, color: '#a855f7'}];   // red, green, purple
   var ATR_N = 14;
   var libPromise = null;
@@ -224,6 +233,7 @@
   }
 
   FinderChart.prototype._place = function () {           // the badges at their dates' x, just above the time axis
+    this._placeCal();                                          // v4.297: the MATP "cal" tag rides along
     var self = this;
     if (!this.axis || !this.badges || !this.badges.length) return;
     var ts = this.chart.timeScale(), h = this.el.clientHeight, axisH = 0, spacing = 0, lastX = null;
@@ -434,6 +444,25 @@
       self.lvl[k].applyOptions({price: on ? +v : 0, lineVisible: on, axisLabelVisible: on});
     });
     this.el.dataset.lines = JSON.stringify(ys);                // where the lines sit, for a check from outside
+    this._placeCal();
+  };
+
+  // v4.297: the day the MATP was calculated, just under its "MATP 135.00" label on the price axis; follows the
+  // line on every pan / zoom / resize (_place) and on the price scale's own rescale (_move)
+  FinderChart.prototype._placeCal = function () {
+    var m = this.levels && this.levels.matp, on = m != null && isFinite(m) && m > 0, words = calWords(this.levels && this.levels.as_of);
+    if (!this.calTag) {
+      this.calTag = document.createElement('div');
+      this.calTag.className = 'th-ofc-cal';
+      this.calTag.style.cssText = 'position:absolute;right:2px;z-index:3;pointer-events:none;display:none;white-space:nowrap;' +
+                                  'font:600 10px/1 ui-sans-serif,system-ui;color:' + LVL_COLORS.matp + ';text-align:right';
+      this.el.appendChild(this.calTag);
+    }
+    var y = on && words ? this.series.priceToCoordinate(m) : null;
+    if (y == null || !isFinite(y)) { this.calTag.style.display = 'none'; return; }
+    this.calTag.textContent = words;
+    this.calTag.style.display = '';
+    this.calTag.style.top = Math.round(y + 9) + 'px';
   };
 
   FinderChart.prototype._y = function (ev) { return ev.clientY - this.el.getBoundingClientRect().top; };
@@ -484,6 +513,7 @@
       if (p != null && p > 0 && this.opts.onDrag) this.opts.onDrag(this.drag, p);
       return;
     }
+    this._placeCal();                                            // v4.297: the price scale may have rescaled
     if (this.draw && this.draw.busy()) return;                   // v4.295: the layer owns the cursor meanwhile
     this.el.style.cursor = (this._vals().length && this._hit(this._y(ev))) ? 'ns-resize' : '';
   };
