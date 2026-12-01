@@ -69,10 +69,11 @@ only starts jobs and files their results.
    unfinished; any pass over 12 h old does too.
 3. **Stock days** - every session of the last 2 years (never before Stocks Basic's window,
    ``plan_start``) up to the last PUBLISHED one (``opt_massive.published_session``: a
-   day's bars are out at 20:00 ET) that is not on file: ``grouped_daily`` adjusted (OHLCV)
+   day's bars are read from 20:10 ET) that is not on file: ``grouped_daily`` adjusted (OHLCV)
    and unadjusted (``close_raw``), newest first, filed for the universe symbols only. A
    day Massive refuses (403) is retired when it is at the window's edge, else asked again
-   in 1 h. A filed day that shows a > 40 % jump for a symbol (a split after its older bars
+   in 1 h; a day refused "before end of day" (not published yet) is asked again in 10 min
+   with no alert (v4.289). A filed day that shows a > 40 % jump for a symbol (a split after its older bars
    were filed) re-reads that symbol's adjusted bars; a universe symbol with under 20 bars
    once the days are complete gets its own bars (``stock_daily``, at most once a day; not
    an index). The technicals run once the days are complete - and hourly while older days
@@ -189,6 +190,7 @@ STOCK_DAYS_RELOAD_S = 6 * 3600.0  # the on-file days are re-read from the DB thi
 EMPTY_DAY_RETRY_S = 6 * 3600.0   # a session Massive has no bars for: asked again in 6 h
 PLAN_DAY_MARGIN_DAYS = 7         # a refused day this close to the plan's window edge is retired ...
 PLAN_DAY_RETRY_S = 3600.0        # ... a newer refused day is asked again in 1 h
+EARLY_DAY_RETRY_S = 600.0        # a day refused "before end of day" (not published yet, v4.289): again in 10 min
 RACE_RETRY_S = 30.0              # a stock day that hit a write race: again in 30 s
 STOCKS_RETRY_S = 600.0           # a failed stocks-lane job: again in 10 min
 TECH_EVERY_S = 3600.0            # technicals while days are still being filed: at most hourly
@@ -3065,12 +3067,19 @@ class Collector:
 
     def _stock_day_refused(self, res: dict, now: _dt.datetime) -> None:
         """A grouped day Massive refused (403): at the plan window's edge it is retired (never
-        asked again), a newer one is asked again in 1 h - the lane is not paused. Only a
-        refusal that is not about the date, before any stock day ever came back, is the
-        plan lacking the endpoint (the lane pauses as before)."""
+        asked again), a newer one is asked again in 1 h - the lane is not paused. A day
+        refused "before end of day" (v4.289: the 20:10 ET read beat Massive's publication)
+        is asked again in 10 min, quietly. Only a refusal that is about neither the date nor
+        the time, before any stock day ever came back, is the plan lacking the endpoint
+        (the lane pauses as before)."""
         d = res.get("day")
         if d in self._days and res.get("adj_bars"):
             self._days[d][0] = True
+        if res.get("early") and d:
+            self._day_retry[d] = now + _dt.timedelta(seconds=EARLY_DAY_RETRY_S)
+            self.log.info("stock bars of %s: not published by Massive yet (\"before end of day\") - asked again "
+                          "in 10 min", d)
+            return
         if not res.get("window") and not self._stock_ok_seen:
             self._massive_failure("stocks", "plan", res.get("error") or "")
             return
@@ -3358,7 +3367,7 @@ class Collector:
         """One session of grouped daily bars (adjusted and / or unadjusted) for the
         universe; a filed adjusted day is checked for splits against the day before. A
         403 for the day comes back as ``kind`` ``plan_day`` (``window`` when Massive spoke
-        of the plan's timeframe) - not raised."""
+        of the plan's timeframe, ``early`` when it said "before end of day") - not raised."""
         out = {"day": day, "adjusted": adjusted, "raw": raw, "adj_bars": 0, "raw_bars": 0, "filed": 0,
                "split": []}
         db = self._sf()
@@ -3385,7 +3394,7 @@ class Collector:
                 raise
             self._rollback(db)
             return dict(out, ok=False, kind="plan_day", error=self._err_text(exc),
-                        window=bool(getattr(exc, "window", False)))
+                        window=bool(getattr(exc, "window", False)), early=bool(getattr(exc, "early", False)))
         finally:
             db.close()
 

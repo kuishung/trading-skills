@@ -722,7 +722,8 @@ def test_published_session():
     mon = _dt.date(2026, 10, 5)
     assert ps(mon, _dt.datetime(2026, 10, 5, 18, 0)) == _dt.date(2026, 10, 2)     # 14:00 ET: Friday
     assert ps(mon, _dt.datetime(2026, 10, 5, 23, 59)) == _dt.date(2026, 10, 2)    # 19:59 ET
-    assert ps(mon, _dt.datetime(2026, 10, 6, 0, 0)) == mon                        # 20:00 ET: Monday is out
+    assert ps(mon, _dt.datetime(2026, 10, 6, 0, 0)) == _dt.date(2026, 10, 2)     # 20:00 ET: not read yet (v4.289)
+    assert ps(mon, _dt.datetime(2026, 10, 6, 0, 10)) == mon                       # 20:10 ET: Monday is out
     assert ps("2026-10-03", _dt.datetime(2026, 10, 3, 16, 0)) == _dt.date(2026, 10, 2)    # Saturday
     assert ps("2026-09-08", _dt.datetime(2026, 9, 8, 14, 0)) == _dt.date(2026, 9, 4)      # after Labor Day
     assert ps("2026-10-02", NOW) == _dt.date(2026, 10, 2)                         # a day already past

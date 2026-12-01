@@ -714,7 +714,8 @@ platform**. Full blueprint: `dashboard_tst/DESIGN.md`; deploy runbook:
   tonight / missed / not kept yet) and the next close to be read.
   **v4.220 (2026-10-25): the STOCK PRICE** is the official close once a session has closed (`scr_store.settle_spots`,
   run by the screener collector) and the option-implied estimate (put-call parity) only during market hours and until
-  Stocks Basic publishes the close at 20:00 ET (08:00 MYT); the surface and the finder say which ("official close",
+  Stocks Basic publishes the close (around 20:00 ET; read from 20:10 ET since v4.289, when a 20:01 read refused
+  "before end of day" raised a false subscription alarm); the surface and the finder say which ("official close",
   "estimated from options"). After a pull touching `scr_store.py` / `scr_collector.py`, restart the
   `TST-Options-Screener` task (`setup_screener_task.ps1 -StartNow`).
   **v4.221 (2026-10-25): TICKER LOGOS everywhere a ticker is shown** (user: *"I will want the logo of the ticker in

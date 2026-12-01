@@ -1546,6 +1546,29 @@ def test_stock_403_not_about_the_date_before_any_day_pauses_the_lane(db, build):
     assert not col._refused_days and not col._day_retry
 
 
+def test_stock_403_before_end_of_day_asks_the_day_again_in_10_min(db, build, caplog):
+    """v4.289: the 20:10 ET read that beats Massive's publication ("Attempted to request today's data
+    before end of day") is not a plan problem - the day is asked again in 10 min, no alert, no
+    "check the subscription" banner, even before any stock day came back in this process."""
+    clk = Clock(RTH)
+    col, cl = build(clk, stock_years=0.05)
+    days = scr_collector.stock_days(RTH, 0.05)
+    newest = days[-1]
+    exc = _e403("grouped daily stock bars (HTTP 403): Attempted to request today's data before end of day")
+    exc.early = True
+    cl.fail[("grouped_daily", newest)] = exc
+    with caplog.at_level(logging.INFO):
+        _settle(col, clk, until=lambda c: bool(c._days) and c._bg is None and c._next_day(clk.t) is None)
+    assert col._day_retry[newest] - clk.t == _dt.timedelta(minutes=10)
+    assert "stocks" not in col._alerts and col.error_kind() is None and col.shown_state != "error"
+    assert newest not in col._refused_days and col._pending_days() == 1
+    assert "stock bars of %s: not published by Massive yet" % newest in caplog.text
+    cl.fail.clear()
+    clk.advance(minutes=10, seconds=1)
+    _settle(col, clk)
+    assert col._pending_days() == 0 and len(cl.of("grouped_daily", newest)) >= 2
+
+
 def test_technicals_hourly_once_260_sessions_filed(db, build, monkeypatch):
     monkeypatch.setattr(scr_collector, "HISTORY_SESSIONS", 10)    # "the newest 260 sessions", scaled down
     clk = Clock(RTH)

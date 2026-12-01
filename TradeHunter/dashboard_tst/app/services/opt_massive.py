@@ -22,7 +22,7 @@ What it does
 * ``daily_update`` - the last ten days of bars, then the stock statistics.
 
 Both bar reads end at the last PUBLISHED session (``published_session``): the day
-itself once it is past 20:00 ET on a trading day, else the trading day before - a
+itself once it is past 20:10 ET on a trading day, else the trading day before - a
 read in session never files a part-day bar as a close.
 
 The chain is cut to the standard contracts first (``standard_rows``): a contract that
@@ -86,7 +86,9 @@ IV_EMPTY_STRIKES = 2            # an expiry stops after this many strikes in a r
 IV_EMPTY_EXPIRIES = 3           # expiries are read newest first; this many empty in a row ends it
 HISTORY_MIN_POINTS = 20         # history_done needs this many bars AND IV points
 DAILY_UPDATE_DAYS = 10
-BARS_PUBLISHED = _dt.time(20, 0)   # ET: a session's Stocks Basic daily bar is out by then
+BARS_PUBLISHED = _dt.time(20, 10)  # ET: a session's Stocks Basic daily bar is out by then (v4.289: it was 20:00;
+#                                    on 2026-12-01 a 20:01 ET read was refused "before end of day" - the bars land
+#                                    around 20:00, a 10-min margin spares the first refusal on most nights)
 STD_MULTIPLIER = 100            # shares per standard contract
 # An option ticker: O: + root letters + (digits of an ADJUSTED root) + YYMMDD + C|P + strike x 1000
 _ROOT_RE = re.compile(r"^O:([A-Z]+)(\d*)(\d{6})[CP](\d{8})$")
@@ -722,8 +724,8 @@ def iv30_history(client, symbol, bars, *, days_iv: int = 260) -> tuple[list[dict
 def published_session(day, now=None) -> _dt.date:
     """The newest session whose Stocks Basic daily bar is published at ``now`` (naive
     UTC; None = now), for a read on ET date ``day``: ``day`` itself when it is a trading
-    day and ``now`` is at or past 20:00 ET on it, else the trading day before ``day``.
-    A read in session (or before 20:00) must not take the day's part-day bar as its
+    day and ``now`` is at or past 20:10 ET on it, else the trading day before ``day``.
+    A read in session (or before 20:10) must not take the day's part-day bar as its
     close; the ten-day lookback of the next read picks the day up."""
     d = _to_date(day) or clock.et_date(_now(now))
     et = clock.et_now(_now(now))

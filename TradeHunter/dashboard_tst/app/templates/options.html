@@ -1246,7 +1246,7 @@
   // apply to both surface"): the heading of either grid = the ticker large, the name and the price small
   // beside it; everything the long line used to say, and the method, is the heading's tooltip
   // v4.220 (user: "show where the price came from"): the stock price's source in words. "close" = the official
-  // close of its session (Stocks Basic, published at 20:00 ET); "parity" = estimated from the option prices
+  // close of its session (Stocks Basic, published around 20:00 ET, read from 20:10); "parity" = estimated from the option prices
   // (put-call parity) - what a pass uses during market hours and until the day's close is published;
   // "massive" = a stock quote, 15 minutes delayed.
   function etDay(iso) {                 // the ET date of an ISO time (a close is stamped 16:00 ET)
@@ -1258,8 +1258,8 @@
   function spotSource(j) {              // [short words, full sentence, is it an estimate]
     var src = j && j.spot_src, day = etDay(j && j.spot_as_of);
     if (j && j.source === 'history') return ['close of ' + shortDate(j.on), 'The official close of ' + j.on + ' (the contract history\'s day).', false];
-    if (src === 'close') return ['official close' + (day ? ' ' + shortDate(day) : ''), 'The official close' + (day ? ' of ' + day : '') + ' (Massive Stocks Basic, published at 20:00 ET).', false];
-    if (src === 'parity') return ['estimated from options', 'Estimated from the option prices (put-call parity), 15 minutes delayed - used during market hours and until the day\'s official close is published at 20:00 ET (08:00 MYT).', true];
+    if (src === 'close') return ['official close' + (day ? ' ' + shortDate(day) : ''), 'The official close' + (day ? ' of ' + day : '') + ' (Massive Stocks Basic, published around 20:00 ET, read from 20:10 ET).', false];
+    if (src === 'parity') return ['estimated from options', 'Estimated from the option prices (put-call parity), 15 minutes delayed - used during market hours and until the day\'s official close is read at 20:10 ET (08:10 MYT in US summer time, 09:10 in winter).', true];
     if (src === 'massive') return ['stock quote, 15-min delayed', 'A stock quote from Massive, 15 minutes delayed.', false];
     return ['', '', false];
   }

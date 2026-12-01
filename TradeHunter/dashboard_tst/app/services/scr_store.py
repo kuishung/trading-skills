@@ -215,7 +215,8 @@ def settle_spots(db, *, symbols=None) -> int:
     """v4.220 (user: *"use the official close once the session has closed, keep the option-implied price only
     during market hours, and show where the price came from"*). A pass prices the stock from the options
     (put-call parity, ``spot_src = "parity"``) or a stock snapshot (``"massive"``); the end-of-day pass runs right
-    after the 16:00 ET close, but Stocks Basic publishes the day's official closes only at 20:00 ET, so that
+    after the 16:00 ET close, but Stocks Basic publishes the day's official closes only around 20:00 ET (read from
+    20:10 ET since v4.289), so that
     session's price stayed the option-implied estimate (AMD 515.95 against a 516.79 close). Here every underlying
     whose price is not already a close, and whose session's close (unadjusted ``close_raw``, else the adjusted
     ``close``) - or a later one - is now on file, takes that close: ``spot_src = "close"``, ``spot_as_of`` = 16:00 ET

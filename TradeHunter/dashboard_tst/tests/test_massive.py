@@ -780,6 +780,26 @@ def test_403_keeps_server_message_and_timeframe_flag():
     assert massive.MassiveError("http", "x").window is False                # the default
 
 
+def test_403_before_end_of_day_is_an_early_refusal():
+    """v4.289: Massive's words at 20:01 ET on 2026-12-01 - the session's bars were not out yet. A timing
+    matter: ``early`` is set, ``window`` is not, and the kind stays ``plan`` (the collector tells them apart)."""
+    body = {"status": "NOT_AUTHORIZED", "request_id": "abc",
+            "message": "Attempted to request today's data before end of day. Please upgrade your plan at "
+                       "https://polygon.io/pricing"}
+    client, _ = make_client(Server([(403, body)]))
+    with pytest.raises(massive.MassiveError) as ei:
+        client.grouped_daily("2024-09-30")
+    exc = ei.value
+    assert exc.kind == "plan" and exc.status == 403 and exc.early is True and exc.window is False
+    assert "before end of day" in str(exc)
+    assert massive.MassiveError("http", "x").early is False                 # the default
+    client, _ = make_client(Server([(403, {"status": "NOT_AUTHORIZED",
+                                           "message": "You are not entitled to this data."})]))
+    with pytest.raises(massive.MassiveError) as ei:
+        client.grouped_daily("2024-09-30")
+    assert ei.value.early is False and ei.value.window is False
+
+
 def test_2xx_body_with_an_error_status_raises():
     client, _ = make_client(Server([(200, {"status": "ERROR", "error": "internal problem"})]))
     with pytest.raises(massive.MassiveError) as ei:

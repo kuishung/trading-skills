@@ -182,7 +182,8 @@ trading days, holidays). Env: `TST_SCREENER_CYCLE_MIN` (30), `TST_SCREENER_WORKE
    exp_move30 = iv30 × sqrt(30/365)). The EOD pass also files the day's `iv30` into
    `scr_underlying_daily` and recomputes the IV figures. One symbol failing is counted and
    skipped; auth/plan errors pause the pass (state `error`, retried every 5 min).
-3. **Stock days** — after 20:00 ET (the bars are published), and at start for missing
+3. **Stock days** — after 20:10 ET (the bars are published around 20:00; v4.289 moved the read from 20:00 and
+   treats a "before end of day" 403 as "not published yet": asked again in 10 min, no alert), and at start for missing
    sessions: Stocks Basic **grouped daily**
    `/v2/aggs/grouped/locale/us/market/stocks/{date}` twice (adjusted=true → OHLCV,
    adjusted=false → close_raw) for every missing session of the last 2 years (first run

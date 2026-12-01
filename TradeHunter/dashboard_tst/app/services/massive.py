@@ -113,6 +113,9 @@ class MassiveError(RuntimeError):
 
     Extra facts (default None / False / 0): ``window`` - a ``plan`` refusal whose message
     speaks of the data timeframe (a date outside the plan, not a missing endpoint);
+    ``early`` (v4.289) - a ``plan`` refusal whose message says the day's data was asked
+    "before end of day" (Stocks Basic has not published that session yet - a timing
+    matter, neither the plan nor the window);
     ``resume_url`` - in a paged read, the URL of the page that failed; ``counts`` /
     ``pages`` - ``option_underlyings`` only: the per-underlying counts of the pages read
     before the failure (a copy) and how many pages that was."""
@@ -122,6 +125,7 @@ class MassiveError(RuntimeError):
         self.kind = kind if kind in KINDS else "http"
         self.status = status
         self.window = False
+        self.early = False
         self.resume_url: str | None = None
         self.counts: dict | None = None
         self.pages = 0
@@ -722,9 +726,14 @@ class Client:
 
 def _plan_error(message: str, status: int | None) -> MassiveError:
     """A ``plan`` MassiveError; ``window`` is set when Massive's message speaks of the
-    data timeframe (a date outside the plan's history, not an endpoint it lacks)."""
+    data timeframe (a date outside the plan's history, not an endpoint it lacks);
+    ``early`` when it says the day was asked "before end of day" (v4.289: the session's
+    bars are not published yet - Massive's own words on 2026-12-01 at 20:01 ET were
+    "Attempted to request today's data before end of day. Please upgrade your plan")."""
     exc = MassiveError("plan", message, status)
-    exc.window = "timeframe" in message.lower()
+    low = message.lower()
+    exc.window = "timeframe" in low
+    exc.early = "before end of day" in low or "today's data" in low
     return exc
 
 

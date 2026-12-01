@@ -2146,7 +2146,7 @@ def api_liquidity(symbols: str = "", user: User = Depends(require_user)):
 def _pane_prices(syms) -> dict:
     """v4.239 (user: "in the watchlist in option surface, I need the last price of the ticker"): each ticker's
     stock price as the screener holds it - ``{symbol: {spot, spot_src, spot_as_of, chg_pct}}``. Options Starter +
-    Stocks Basic carry no live stock quote: the price is the official close once published (20:00 ET), else the
+    Stocks Basic carry no live stock quote: the price is the official close once published (read from 20:10 ET), else the
     estimate from the option prices (put-call parity, 15 min delayed) - the same price the surface uses."""
     from .. import screener_db
     from ..screener_models import ScrUnderlying as U

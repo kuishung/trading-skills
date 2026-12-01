@@ -227,6 +227,28 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-01 - v4.289: Screener collector - a "before end of day" 403 is "not published yet", not a plan alarm
+
+At 20:01 ET the collector asked Massive for the day's grouped stock bars and was refused (HTTP 403, Massive's
+words: *"Attempted to request today's data before end of day. Please upgrade your plan"*). The collector could
+not tell that from a plan that lacks the endpoint, so it paused the stock lane and showed *"Admin: check the
+Massive subscription"* - a false alarm (the user: *"what this means?"*; the subscription is fine, the bars were
+simply not out yet).
+
+- `massive._plan_error` / `MassiveError.early`: a plan refusal whose message says "before end of day" (or
+  "today's data") is marked `early` - a timing matter, neither the plan nor the window.
+- `scr_collector.job_stock_day` passes `early` on; `_stock_day_refused` then keeps the day due and asks it again
+  in 10 min (`EARLY_DAY_RETRY_S`), logs *"not published by Massive yet"*, raises no alert - also before any stock
+  day came back in the process (the check that made it a "plan lacks the endpoint" pause).
+- `opt_massive.BARS_PUBLISHED` 20:00 -> **20:10 ET**: the bars land around 20:00, the 10-min margin spares the
+  first refusal on most nights. The words that stated 20:00 (the hover on the price source, docstrings, the
+  design doc, DEPLOY.md, CLAUDE.md) say so.
+- Tests: `test_massive.test_403_before_end_of_day_is_an_early_refusal`,
+  `test_scr_collector.test_stock_403_before_end_of_day_asks_the_day_again_in_10_min`,
+  `test_opt_massive.test_published_session` (20:00 not yet, 20:10 out).
+- Hermes: after the pull, restart `TST-Options-Screener` (`setup_screener_task.ps1 -StartNow`) - the canonical
+  web restart does not restart the collector.
+
 ### 2026-12-01 - v4.288: Discussions - the chat window in Telegram Web's style, with its functions
 
 The user: *"I need the chat windows function to be exactly like telegram web"*, *"yes telegram-web style windows for

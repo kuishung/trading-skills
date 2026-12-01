@@ -336,7 +336,7 @@ it, unchanged.
 What it does: the universe each morning from 07:30 ET (Massive's option contracts within 60
 days -> every optionable underlying); a **market pass** every `TST_SCREENER_CYCLE_MIN` (30) min
 from 09:45 to 16:00 ET and one after 16:20 ET (every underlying's whole chain,
-`TST_SCREENER_WORKERS` 8 threads, <= `TST_SCREENER_MAX_RPS` 40 requests/s); after 20:00 ET the
+`TST_SCREENER_WORKERS` 8 threads, <= `TST_SCREENER_MAX_RPS` 40 requests/s); after 20:10 ET the
 day's stock bars (Stocks Basic grouped daily) and the technicals; weekly the names / types /
 exchanges; daily the earnings dates (Nasdaq); between passes the IV history of underlyings that
 do not have it yet.
