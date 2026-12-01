@@ -95,12 +95,18 @@ ssh administrator@192.168.1.163
 Prereq: `hermes setup` has been run and the Telegram gateway is configured
 (`hermes config` should show Telegram credentials).
 
-1. Get this folder onto the server. Until git is set up there, scp it:
+1. Get this folder onto the server. **The server HAS the repo (recorded 2026-12-01): the
+   clone is `/home/administrator/trading-skills`, so this folder is
+   `~/trading-skills/TradeHunter/nous_hermes`.** The deploy is therefore always:
+   ```bash
+   ssh administrator@192.168.1.163
+   cd ~/trading-skills && git pull --ff-only && bash TradeHunter/nous_hermes/install.sh
+   ```
+   (The scp route below is history, for a box without the clone:)
    ```bash
    # from the dev PC:
    scp -r nous_hermes user@server:/path/to/TradeHunter/nous_hermes
    ```
-   (Later, once the server has the repo: `git pull` then re-run install.sh.)
 
 2. Install the skill(s):
    ```bash
@@ -223,6 +229,12 @@ Edit files here, redeploy (scp / git pull → `bash install.sh`), then re-test w
 recreate the cron job unless the schedule or delivery target changes.
 
 ## Changelog
+
+### 2026-12-01 — the repo's path on the agent box recorded
+A deploy script sent as `cd ~/TradeHunter` failed three times: nothing wrote down where the
+clone lives. It is `/home/administrator/trading-skills` (the git root), so the skill folder
+is `~/trading-skills/TradeHunter/nous_hermes` and the deploy is `cd ~/trading-skills && git
+pull --ff-only && bash TradeHunter/nous_hermes/install.sh` (now in the setup steps above).
 
 ### 2026-12-01 — matp skill: the ad-hoc queue comes FIRST on every poll (HARD RULE)
 A collaborator's NVDA refresh sat queued for an hour while every ten-minute poll ended
