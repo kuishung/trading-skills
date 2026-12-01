@@ -92,7 +92,8 @@ def test_the_pill_the_page_and_the_run_cards(db, engine, mod, monkeypatch):  # n
         assert row.health["credit"]["balance"] == 0.0 and row.health["last_job_error"]["error"].startswith("RuntimeError")
         # v4.300: the pill carries no badge any more - the dropdown shows the balance, red words when out
         pill = c.get("/agent/pill").text
-        assert "¥0.00" not in pill and "DEGRADED" in pill
+        assert "bg-rose-500/20" not in pill and "tabular-nums" not in pill      # no badge; the dot's title still says why
+        assert "DEGRADED" in pill
         menu = c.get("/agent/menu").text
         assert "¥0.00" in menu and "EXHAUSTED" in menu and "text-rose-300" in menu
         # the Agent page: the credit line and the last failed job
@@ -113,7 +114,7 @@ def test_the_pill_the_page_and_the_run_cards(db, engine, mod, monkeypatch):  # n
         assert c.post("/api/agent/heartbeat", json=body, headers={"X-API-Key": "k-test"}).status_code == 200
         db.expire_all()                                           # the client wrote through its own session
         pill = c.get("/agent/pill").text
-        assert "¥120.00" not in pill and "DEGRADED" not in pill
+        assert "¥120.00" not in pill and "tabular-nums" not in pill and "DEGRADED" not in pill
         assert "¥120.00" in c.get("/agent/menu").text
         assert agent_routes.agent_fault(db) is None
         assert "may not be polling" in c.get("/agent/menu").text
