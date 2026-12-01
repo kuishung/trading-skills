@@ -194,8 +194,8 @@
     try { chart.applyOptions({ layout: { background: { color: l ? '#ffffff' : '#0b1220' }, textColor: l ? '#334155' : '#94a3b8' } }); } catch (e) {}
   });
   var series = chart.addCandlestickSeries({
-    upColor: '#10b981', downColor: '#ef4444', borderVisible: false,
-    wickUpColor: '#10b981', wickDownColor: '#ef4444'
+    upColor: '#26a69a', downColor: '#ef5350', borderVisible: false,   // v4.292: TradingView's candle colours
+    wickUpColor: '#26a69a', wickDownColor: '#ef5350'
   });
   function syncSize() { chart.applyOptions({ width: el.clientWidth || el.offsetWidth || 800, height: 600 }); }
   window.addEventListener('resize', syncSize);

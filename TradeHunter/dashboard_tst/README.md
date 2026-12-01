@@ -227,6 +227,14 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-01 - v4.292: candles in TradingView's green and red
+
+The user: *"the candle colour used in the chart is not the same with the tradingview red and green, please make the
+same"*. Every candlestick series now uses TradingView's own defaults - **#26a69a** up, **#ef5350** down, wicks the
+same - instead of Tailwind's emerald / red (`_price_chart.html`, `pattern_detail.html`) and emerald / rose
+(`static/of_chart.js`, the Option Finder chart and its own window). Nothing else on the charts changed (the EMA,
+MATP / MBP and finder level colours are as before). Test: `test_candle_colours`.
+
 ### 2026-12-01 - v4.291: MATP runs the agent abandoned are re-queued by its next poll
 
 An NVDA refresh showed *"0/1 tickers - working - 266m - no progress for 266m"*: the agent claimed it at 11:00,

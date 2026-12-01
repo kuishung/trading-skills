@@ -93,7 +93,7 @@
       rightPriceScale: {borderVisible: false}, timeScale: {borderVisible: false, rightOffset: 6}, crosshair: {mode: 0},
     });
     this.series = this.chart.addCandlestickSeries({
-      upColor: '#34d399', downColor: '#fb7185', borderVisible: false, wickUpColor: '#34d399', wickDownColor: '#fb7185',
+      upColor: '#26a69a', downColor: '#ef5350', borderVisible: false, wickUpColor: '#26a69a', wickDownColor: '#ef5350',   // v4.292: TradingView's candle colours
       autoscaleInfoProvider: function (orig) {                 // the scale always shows the three lines
         var r = orig(), vals = self._vals();
         if (!r || !r.priceRange || !vals.length) return r;
