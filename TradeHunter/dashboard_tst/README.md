@@ -227,6 +227,29 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-01 - v4.291: MATP runs the agent abandoned are re-queued by its next poll
+
+An NVDA refresh showed *"0/1 tickers - working - 266m - no progress for 266m"*: the agent claimed it at 11:00,
+then its own LLM turn died on the DeepSeek 402, so it never posted "done" or "failed"; the row stayed `running`,
+and `GET /api/refresh-queue` hands out `pending` rows only - nothing ever re-claimed it, however long the agent
+polled after the top-up. Until now the only way out was a moderator's retry click.
+
+- `services/matp_queue.reap_abandoned` (called first thing in the agent's poll, `routes/api.refresh_queue`): a
+  `running` request with no status post for 20 min (`ABANDONED_AFTER`, two polls) is put back to `pending` by
+  `requeue()` - claim, progress and the "waited" clock cleared, the note *"re-queued automatically after N min
+  without a word from the agent (automatic retry 1 of 2)"* - and handed out in that same poll. The poll itself
+  proves the agent is alive, so a quiet run is a dead one, not a slow one.
+- `requeues` counts the automatic retries; after `MAX_AUTO_REQUEUES` (2) the run is marked `failed` with *"given up
+  after 2 automatic retries - the agent claimed this run each time and went quiet"* rather than retried for ever
+  on a run that kills the agent each time. A retry by hand (`/matp/runs/{id}/retry`, now through `requeue()`)
+  resets the counter.
+- `progress_at` = the agent's last status post (`POST /api/refresh-queue/{id}/status` stamps it). The run cards'
+  "stale" rule (Watchlist runs panel, Agent page, the ticker run summary) is now *no word for 8 min* instead of
+  *claimed 8 min ago and no progress yet* - a run that died at 10/25 was never flagged before, and the panel kept
+  polling it every 10 s. The warning line says "re-queued automatically after 20m".
+- Migration `c8d9e0f1a2b3` adds the two nullable columns (`init_db` runs it on the Hermes start). Tests:
+  `test_refresh_queue` (the re-queue, the give-up, the stamp).
+
 ### 2026-12-01 - v4.290: Agent page - a 402 from before a visible top-up is a calm note, not "Degraded"
 
 The user topped up DeepSeek (*"credit is top up"*); the Agent page showed the new balance AND a red "Degraded"

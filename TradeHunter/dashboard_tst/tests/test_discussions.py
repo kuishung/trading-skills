@@ -330,15 +330,21 @@ def test_messages_api_replies_photos_and_edits(db, engine, mod, fake_chats, monk
     assert droutes._me(mod) == {"id": mod.id, "name": discussions._name(mod)}
 
 
+def _soon(minutes: int) -> str:
+    """A Discord timestamp a few minutes from now: the synced messages must sort AFTER the opener (posted
+    at "now"), and a fixed "2026-12-01 06:00" only did so until that morning."""
+    return (_dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(minutes=minutes)).strftime("%Y-%m-%d %H:%M:%S")
+
+
 def test_discord_sync_keeps_an_image_attachment(db, mod, fake_chats, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(discussions, "MEDIA_DIR", tmp_path / "media")
     monkeypatch.setattr(discord, "fetch_attachment", lambda url, **kw: b"\x89PNGbytes" if "cdn" in url else None)
     monkeypatch.setattr(discord, "fetch_thread_messages", lambda tid, limit=50: [
         {"id": "m9", "author_id": "u9", "author": "Cy", "content": "", "embed_text": "", "has_attach": True, "bot": False,
          "attachments": [{"url": "https://cdn.discordapp.com/a.png", "content_type": "image/png", "filename": "a.png"}],
-         "ts": "2026-12-01 06:00:00", "reply_to": None},
+         "ts": _soon(1), "reply_to": None},   # after the opener, whatever the clock says
         {"id": "m10", "author_id": "u9", "author": "Cy", "content": "see above", "embed_text": "", "has_attach": False, "bot": False,
-         "attachments": [], "ts": "2026-12-01 06:01:00", "reply_to": "m9"}])
+         "attachments": [], "ts": _soon(2), "reply_to": "m9"}])
     d = discussions.open_discussion(db, kind="topic", ref=None, title="Pics", body="x", user=mod, channels=("discord",))
     assert discussions.sync_discord(db, d) == 2
     c = db.query(models.Contribution).filter_by(channel="discord", external_id="m9").one()

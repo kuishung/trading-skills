@@ -22,12 +22,159 @@ breaking the queue for every other filter.
 from __future__ import annotations
 
 import datetime as _dt
+import logging
 import time
 
 from sqlalchemy.orm import Session
 
 from ..models import (FinvizFilter, MATPLevel, MATPRefreshRequest, UserWatchlist,
                       get_selective_schedule)
+
+log = logging.getLogger(__name__)
+
+# v4.291 - abandoned runs. The agent claims a request ("running"), posts progress per ticker and
+# finishes it; if its own turn dies in between (a DeepSeek 402, a crash) the row stays "running"
+# and nothing ever re-claims it - the queue hands out "pending" rows only. An NVDA refresh sat
+# "working" for 266 minutes that way (the user, 2026-12-01). So the agent's poll re-queues any
+# running row with no status post for ABANDONED_AFTER, at most MAX_AUTO_REQUEUES times; after
+# that the run is given up (failed, with the reason) rather than retried for ever on a run that
+# kills the agent each time.
+ABANDONED_AFTER = _dt.timedelta(minutes=20)   # two polls (~10 min each) with no word
+MAX_AUTO_REQUEUES = 2
+
+
+def _as_utc(ts: _dt.datetime | None) -> _dt.datetime | None:
+    if ts is None:
+        return None
+    return ts.replace(tzinfo=_dt.timezone.utc) if ts.tzinfo is None else ts
+
+
+def last_activity(r: MATPRefreshRequest) -> _dt.datetime | None:
+    """When the agent last said anything about a claimed run: its newest status post, else the
+    claim itself (rows from before v4.291 have no ``progress_at``)."""
+    return _as_utc(r.progress_at or r.claimed_at)
+
+
+def requeue(r: MATPRefreshRequest, now: _dt.datetime, note: str) -> None:
+    """Put an open request back to a fresh 'pending': clear the claim and progress, restart the
+    "waited" clock, and say why in the note. The agent re-claims it on its next poll."""
+    r.status = "pending"
+    r.claimed_at = None
+    r.completed_at = None
+    r.progress_done = None
+    r.progress_total = None
+    r.progress_at = None
+    r.created_at = now.replace(tzinfo=None) if now.tzinfo else now
+    r.note = note
+
+
+def reap_abandoned(db: Session, now: _dt.datetime | None = None) -> list[dict]:
+    """Re-queue (or give up) every 'running' request the agent went quiet on. Called from the
+    agent's own poll - the poll proves the agent is alive, so a run with no post for
+    ``ABANDONED_AFTER`` is one whose turn died, not one that is slow. Returns what was done:
+    ``[{id, symbol|filter_id, idle_min, action: 'requeued'|'given_up'}]`` (empty when nothing was)."""
+    now = now or _dt.datetime.now(_dt.timezone.utc)
+    now = _as_utc(now)
+    acted: list[dict] = []
+    rows = db.query(MATPRefreshRequest).filter(MATPRefreshRequest.status == "running").all()
+    for r in rows:
+        last = last_activity(r) or _as_utc(r.created_at)
+        if last is None or now - last < ABANDONED_AFTER:
+            continue
+        idle_min = int((now - last).total_seconds() // 60)
+        n = (r.requeues or 0)
+        what = r.symbol or ("filter #%s" % r.filter_id)
+        if n >= MAX_AUTO_REQUEUES:
+            r.status = "failed"
+            r.completed_at = now.replace(tzinfo=None)
+            r.note = ("given up after %d automatic retries - the agent claimed this run each time and went "
+                      "quiet (last: %d min without progress); check the Agent page, then retry by hand"
+                      % (n, idle_min))
+            acted.append({"id": r.id, "what": what, "idle_min": idle_min, "action": "given_up"})
+            log.warning("refresh request %s (%s): given up after %d automatic retries", r.id, what, n)
+        else:
+            requeue(r, now, "re-queued automatically after %d min without a word from the agent (automatic "
+                            "retry %d of %d)" % (idle_min, n + 1, MAX_AUTO_REQUEUES))
+            r.requeues = n + 1
+            acted.append({"id": r.id, "what": what, "idle_min": idle_min, "action": "requeued"})
+            log.warning("refresh request %s (%s): re-queued after %d min without progress (retry %d of %d)",
+                        r.id, what, idle_min, n + 1, MAX_AUTO_REQUEUES)
+    if acted:
+        db.commit()
+    return acted
+
+log = logging.getLogger(__name__)
+
+# v4.291 - abandoned runs. The agent claims a request ("running"), posts progress per ticker and
+# finishes it; if its own turn dies in between (a DeepSeek 402, a crash) the row stays "running"
+# and nothing ever re-claims it - the queue hands out "pending" rows only. An NVDA refresh sat
+# "working" for 266 minutes that way (the user, 2026-12-01). So the agent's poll re-queues any
+# running row with no status post for ABANDONED_AFTER, at most MAX_AUTO_REQUEUES times; after
+# that the run is given up (failed, with the reason) rather than retried for ever on a run that
+# kills the agent each time.
+ABANDONED_AFTER = _dt.timedelta(minutes=20)   # two polls (~10 min each) with no word
+MAX_AUTO_REQUEUES = 2
+
+
+def _as_utc(ts: _dt.datetime | None) -> _dt.datetime | None:
+    if ts is None:
+        return None
+    return ts.replace(tzinfo=_dt.timezone.utc) if ts.tzinfo is None else ts
+
+
+def last_activity(r: MATPRefreshRequest) -> _dt.datetime | None:
+    """When the agent last said anything about a claimed run: its newest status post, else the
+    claim itself (rows from before v4.291 have no ``progress_at``)."""
+    return _as_utc(r.progress_at or r.claimed_at)
+
+
+def requeue(r: MATPRefreshRequest, now: _dt.datetime, note: str) -> None:
+    """Put an open request back to a fresh 'pending': clear the claim and progress, restart the
+    "waited" clock, and say why in the note. The agent re-claims it on its next poll."""
+    r.status = "pending"
+    r.claimed_at = None
+    r.completed_at = None
+    r.progress_done = None
+    r.progress_total = None
+    r.progress_at = None
+    r.created_at = now.replace(tzinfo=None) if now.tzinfo else now
+    r.note = note
+
+
+def reap_abandoned(db: Session, now: _dt.datetime | None = None) -> list[dict]:
+    """Re-queue (or give up) every 'running' request the agent went quiet on. Called from the
+    agent's own poll - the poll proves the agent is alive, so a run with no post for
+    ``ABANDONED_AFTER`` is one whose turn died, not one that is slow. Returns what was done:
+    ``[{id, symbol|filter_id, idle_min, action: 'requeued'|'given_up'}]`` (empty when nothing was)."""
+    now = now or _dt.datetime.now(_dt.timezone.utc)
+    now = _as_utc(now)
+    acted: list[dict] = []
+    rows = db.query(MATPRefreshRequest).filter(MATPRefreshRequest.status == "running").all()
+    for r in rows:
+        last = last_activity(r) or _as_utc(r.created_at)
+        if last is None or now - last < ABANDONED_AFTER:
+            continue
+        idle_min = int((now - last).total_seconds() // 60)
+        n = (r.requeues or 0)
+        what = r.symbol or ("filter #%s" % r.filter_id)
+        if n >= MAX_AUTO_REQUEUES:
+            r.status = "failed"
+            r.completed_at = now.replace(tzinfo=None)
+            r.note = ("given up after %d automatic retries - the agent claimed this run each time and went "
+                      "quiet (last: %d min without progress); check the Agent page, then retry by hand"
+                      % (n, idle_min))
+            acted.append({"id": r.id, "what": what, "idle_min": idle_min, "action": "given_up"})
+            log.warning("refresh request %s (%s): given up after %d automatic retries", r.id, what, n)
+        else:
+            requeue(r, now, "re-queued automatically after %d min without a word from the agent (automatic "
+                            "retry %d of %d)" % (idle_min, n + 1, MAX_AUTO_REQUEUES))
+            r.requeues = n + 1
+            acted.append({"id": r.id, "what": what, "idle_min": idle_min, "action": "requeued"})
+            log.warning("refresh request %s (%s): re-queued after %d min without progress (retry %d of %d)",
+                        r.id, what, idle_min, n + 1, MAX_AUTO_REQUEUES)
+    if acted:
+        db.commit()
+    return acted
 from . import resources_bridge
 
 # Resolved-membership cache: filter_id -> (expires_at, [symbols], error|None).

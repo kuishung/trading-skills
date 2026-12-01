@@ -331,10 +331,11 @@ def _active_run_items(db: Session):
         pct = max(0, min(100, int(round(done * 100 / total)))) if total else None
         waited = _mins(r.created_at)
         ran = _mins(r.claimed_at)
-        # 'pending' too long, or 'running' with no progress for a while = stuck.
+        idle = _mins(r.progress_at or r.claimed_at)      # v4.291: since the agent's last status post
+        # 'pending' too long, or 'running' with no word from the agent for a while = stuck.
         stale = (
             (r.status == "pending" and waited is not None and waited >= 15)
-            or (r.status == "running" and ran is not None and ran >= 8 and not r.progress_done)
+            or (r.status == "running" and idle is not None and idle >= 8)
         )
         label = (
             (r.filter.description if r.filter else "filter #%s" % r.filter_id)
@@ -342,7 +343,7 @@ def _active_run_items(db: Session):
             else (r.symbol or "?")
         )
         items.append(
-            {"r": r, "pct": pct, "label": label, "waited": waited, "ran": ran, "stale": stale}
+            {"r": r, "pct": pct, "label": label, "waited": waited, "ran": ran, "idle": idle, "stale": stale}
         )
     return items
 

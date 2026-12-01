@@ -192,6 +192,11 @@ class MATPRefreshRequest(Base):
     created_at = Column(DateTime, default=_utcnow)
     claimed_at = Column(DateTime, nullable=True)     # when the agent started it
     completed_at = Column(DateTime, nullable=True)   # done / failed stamp
+    # v4.291: the agent's last status post on this run (claim, progress, finish). A 'running' row
+    # with no post for a while was abandoned (the agent's own turn died - a 402, a crash) and the
+    # queue re-queues it on the agent's next poll; `requeues` counts those so it is not for ever.
+    progress_at = Column(DateTime, nullable=True)
+    requeues = Column(Integer, nullable=True)
 
     requester = relationship("User")
     filter = relationship("FinvizFilter")

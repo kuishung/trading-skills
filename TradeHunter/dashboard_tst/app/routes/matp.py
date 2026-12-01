@@ -513,12 +513,13 @@ def _open_run_items(db: Session):
     for r in runs:
         waited = _mins(r.created_at)
         ran = _mins(r.claimed_at)
-        # 'pending' too long, or 'running' with no progress for a while = likely stuck
+        idle = _mins(r.progress_at or r.claimed_at)      # v4.291: since the agent's last status post
+        # 'pending' too long, or 'running' with no word from the agent for a while = likely stuck
         stale = (
             (r.status == "pending" and waited is not None and waited >= 15)
-            or (r.status == "running" and ran is not None and ran >= 8 and not r.progress_done)
+            or (r.status == "running" and idle is not None and idle >= 8)
         )
-        items.append({"r": r, "waited": waited, "ran": ran, "stale": stale})
+        items.append({"r": r, "waited": waited, "ran": ran, "idle": idle, "stale": stale})
     return items
 
 
@@ -593,14 +594,11 @@ def retry_run(
     """
     r = db.get(MATPRefreshRequest, rid)
     if r is not None and r.status in _OPEN_STATES:
+        from ..services.matp_queue import requeue  # noqa: PLC0415
+
         now = _dt.datetime.now(_dt.timezone.utc)
-        r.status = "pending"
-        r.claimed_at = None
-        r.completed_at = None
-        r.progress_done = None
-        r.progress_total = None
-        r.created_at = now  # reset the "waited Nm" clock
-        r.note = "re-queued by " + (user.display_name or user.email or "a moderator")
+        requeue(r, now, "re-queued by " + (user.display_name or user.email or "a moderator"))
+        r.requeues = 0          # v4.291: a retry by hand gives the run its automatic retries back
         db.commit()
     return templates.TemplateResponse(
         request, "_runs_panel.html", _runs_context(db, user, wl=wl, sym=sym, poll=1)
@@ -1208,9 +1206,10 @@ def _run_state(db: Session, sym: str) -> dict:
     status_ = r.status if r is not None else "none"
     waited = _mins(r.created_at) if r is not None else None
     ran = _mins(r.claimed_at) if r is not None else None
+    idle = _mins(r.progress_at or r.claimed_at) if r is not None else None   # v4.291
     stale = r is not None and (
         (status_ == "pending" and waited is not None and waited >= 15)
-        or (status_ == "running" and ran is not None and ran >= 8 and not r.progress_done)
+        or (status_ == "running" and idle is not None and idle >= 8)
     )
     return {
         "symbol": sym, "status": status_,

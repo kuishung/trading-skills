@@ -384,14 +384,20 @@ def ingest_edgar(
 # marks each request done/failed.
 @router.get("/refresh-queue")
 def refresh_queue(_: bool = Depends(require_api_key), db: Session = Depends(get_db)):
-    """Pending ad-hoc MATP refresh requests for the agent to action."""
+    """Pending ad-hoc MATP refresh requests for the agent to action.
+
+    v4.291: first, any 'running' request the agent went quiet on (its turn died mid-run - a 402, a
+    crash) is put back to 'pending' so this very poll hands it out again; a run abandoned too often
+    is given up instead (``matp_queue.reap_abandoned``)."""
+    from ..services.matp_queue import filter_symbols, reap_abandoned
+
+    reap_abandoned(db)
     rows = (
         db.query(MATPRefreshRequest)
         .filter(MATPRefreshRequest.status == "pending")
         .order_by(MATPRefreshRequest.created_at.asc())
         .all()
     )
-    from ..services.matp_queue import filter_symbols
 
     out = []
     for r in rows:
@@ -490,6 +496,7 @@ def update_refresh_status(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such request")
     now = _dt.datetime.now(_dt.timezone.utc)
     r.status = payload.status
+    r.progress_at = now                 # v4.291: the agent's last word on this run (see reap_abandoned)
     if payload.note is not None:
         r.note = payload.note
     if payload.progress_total is not None:
