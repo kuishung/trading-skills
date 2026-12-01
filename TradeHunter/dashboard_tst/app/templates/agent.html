@@ -69,7 +69,10 @@
           <b class="{{ 'text-rose-300' if a.credit.level == 'out' else ('text-amber-300' if a.credit.level == 'low' else ('text-emerald-300' if a.credit.level == 'ok' else 'text-slate-400')) }}">{{ a.credit.text }}</b>
           {% if a.credit.checked_at %}<span class="text-slate-600">(checked {{ a.credit.checked_at[11:16] }} UTC)</span>{% endif %}</span>{% endif %}
       </div>
-      {% if a.job_error %}
+      {% if a.job_error and a.job_error.stale %}
+      {# v4.290: the 402 predates the credit shown above - a calm note, not a fault #}
+      <div class="mt-1.5 text-[11px] text-slate-400">&#8505; {{ a.job_error.text }} <span class="text-slate-600">(the job at {{ a.job_error.at }}: <code>{{ a.job_error.error[:80] }}</code>)</span></div>
+      {% elif a.job_error %}
       <div class="mt-1.5 text-[11px] text-rose-300">&#9888; last failed job at {{ a.job_error.at }}: <code class="text-rose-200">{{ a.job_error.error }}</code>{% if a.job_error.job %} <span class="text-slate-500">&mdash; {{ a.job_error.job }}</span>{% endif %}</div>
       {% endif %}
       {% endif %}

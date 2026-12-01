@@ -79,7 +79,10 @@ def credit_view(health: dict | None) -> dict | None:
 
 def job_error_view(health: dict | None, now: _dt.datetime | None = None) -> dict | None:
     """The newest failed cron job the heartbeat reported, when it is fresh (``JOB_ERROR_FRESH``):
-    ``{at, job, error, text}``; None otherwise."""
+    ``{at, job, error, text, stale}``; None otherwise. ``stale`` (v4.290) is True when the error is
+    the provider's "Insufficient Balance" but the same heartbeat reports the credit as fine: the
+    credit was topped up after that poll (the heartbeat reads the log and the balance together, so
+    the balance is always the newer fact) - a calm note, not a fault; the next poll runs on it."""
     e = (health or {}).get("last_job_error") if isinstance(health, dict) else None
     if not isinstance(e, dict) or not e.get("error"):
         return None
@@ -94,10 +97,17 @@ def job_error_view(health: dict | None, now: _dt.datetime | None = None) -> dict
             pass
     err = str(e.get("error"))[:200]
     short = err
-    if "Insufficient Balance" in err or "insufficient_balance" in err:
+    hm = at[11:16] if len(at) >= 16 else at
+    balance_err = "Insufficient Balance" in err or "insufficient_balance" in err
+    if balance_err:
+        cv = credit_view(health)
+        if cv and cv["level"] == "ok":
+            return {"at": at, "job": str(e.get("job") or "")[:80], "error": err, "stale": True,
+                    "text": "the poll at %s failed on credit (HTTP 402 Insufficient Balance) - topped up since "
+                            "(%s credit %s); the next poll runs on it" % (hm, cv["provider"], cv["text"])}
         short = "HTTP 402 Insufficient Balance - the model provider's credit is exhausted"
-    return {"at": at, "job": str(e.get("job") or "")[:80], "error": err,
-            "text": "the agent's last poll failed at %s: %s" % (at[11:16] if len(at) >= 16 else at, short)}
+    return {"at": at, "job": str(e.get("job") or "")[:80], "error": err, "stale": False,
+            "text": "the agent's last poll failed at %s: %s" % (hm, short)}
 
 
 def agent_fault(db: Session) -> str | None:
@@ -160,7 +170,7 @@ def health_view(health: dict | None, online: bool) -> dict:
     if cv and cv["reason"] and cv["level"] in ("out", "low"):
         reasons.append(cv["reason"])
     je = job_error_view(health, _dt.datetime.now(_dt.timezone.utc))
-    if je:
+    if je and not je.get("stale"):                   # v4.290: a 402 from before a visible top-up is history
         reasons.append(je["text"])
     return {
         "state": "degraded" if reasons else "ok",

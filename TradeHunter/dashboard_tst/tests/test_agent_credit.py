@@ -49,6 +49,15 @@ def test_job_error_view_is_fresh_and_plain():
     assert je and "HTTP 402 Insufficient Balance" in je["text"] and je["job"].startswith("Run the matp skill")
     old = _health(job_err="boom", at="2026-01-01 10:00:00")
     assert agent_routes.job_error_view(old, now) is None          # stale: history, not a current fault
+    # v4.290 (the user: "credit is top up"): the 402 with the credit fine is a calm note that names the balance
+    h = _health(50.0, job_err="RuntimeError: Error code: 402 - Insufficient Balance (request_id: x)",
+                at="2026-12-01 13:40:29")
+    je = agent_routes.job_error_view(h, now)
+    assert je["stale"] is True and je["text"] == (
+        "the poll at 13:40 failed on credit (HTTP 402 Insufficient Balance) - topped up since (deepseek credit "
+        "¥50.00); the next poll runs on it")
+    assert agent_routes.job_error_view(_health(0.0, job_err="Insufficient Balance"), now)["stale"] is False
+    assert agent_routes.job_error_view(_health(50.0, job_err="boom"), now)["stale"] is False
     assert agent_routes.job_error_view(_health(), now) is None
     assert agent_routes.job_error_view({"last_job_error": {"at": "x", "job": "", "error": ""}}, now) is None
 
@@ -59,8 +68,13 @@ def test_the_verdict_degrades_on_credit_out_or_a_failed_job():
     assert v["state"] == "degraded" and any("EXHAUSTED" in r for r in v["reasons"])
     v = agent_routes.health_view(_health(5.0), True)
     assert v["state"] == "degraded" and any("low" in r for r in v["reasons"])
+    # v4.290: a 402 while the same heartbeat shows the credit fine = topped up since that poll - no fault
     v = agent_routes.health_view(_health(50.0, job_err="Error code: 402 - Insufficient Balance"), True)
+    assert v["state"] == "ok" and v["reasons"] == []
+    v = agent_routes.health_view(_health(50.0, job_err="ConnectionError: gateway down"), True)
     assert v["state"] == "degraded" and any("last poll failed" in r for r in v["reasons"])
+    v = agent_routes.health_view(_health(5.0, job_err="Error code: 402 - Insufficient Balance"), True)
+    assert v["state"] == "degraded"                               # low credit: the 402 still counts
     v = agent_routes.health_view(_health(ok=False, err="no key"), True)
     assert v["state"] == "ok"                                     # unknown credit is not a fault
 

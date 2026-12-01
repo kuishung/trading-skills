@@ -227,6 +227,22 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-01 - v4.290: Agent page - a 402 from before a visible top-up is a calm note, not "Degraded"
+
+The user topped up DeepSeek (*"credit is top up"*); the Agent page showed the new balance AND a red "Degraded"
+banner for the poll that failed on "Insufficient Balance" five minutes earlier - true at once, but alarming for
+the two hours the heartbeat keeps reporting that error.
+
+- `routes/agent.job_error_view` returns `stale`: True when the error is the provider's "Insufficient Balance"
+  but the same heartbeat reports the credit as fine (`credit_view` level ok) - the heartbeat reads the log and
+  the balance together, so the balance is the newer fact. Its text then reads *"the poll at 13:40 failed on
+  credit (HTTP 402 Insufficient Balance) - topped up since (deepseek credit $49.99); the next poll runs on it"*.
+- `health_view` leaves a stale error out of the degraded reasons (pill green, verdict OK); `agent.html` shows it
+  as a slate info line instead of the rose warning. A 402 with the credit low or out, and any other error, are
+  faults as before. The MATP run cards keep the text (a stalled run then says the top-up is in and the next poll
+  picks it up).
+- Tests: `test_agent_credit` (the stale flag and words, the verdict).
+
 ### 2026-12-01 - v4.289: Screener collector - a "before end of day" 403 is "not published yet", not a plan alarm
 
 At 20:01 ET the collector asked Massive for the day's grouped stock bars and was refused (HTTP 403, Massive's
