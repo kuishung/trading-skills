@@ -90,10 +90,11 @@ def test_the_pill_the_page_and_the_run_cards(db, engine, mod, monkeypatch):  # n
         assert r.status_code == 200, r.text
         row = db.query(models.AgentHeartbeat).filter(models.AgentHeartbeat.agent == "nous_hermes").first()
         assert row.health["credit"]["balance"] == 0.0 and row.health["last_job_error"]["error"].startswith("RuntimeError")
-        # the pill: the badge, red and blinking, with the reason in its title
+        # v4.300: the pill carries no badge any more - the dropdown shows the balance, red words when out
         pill = c.get("/agent/pill").text
-        assert "¥0.00" in pill and "bg-rose-500/20 text-rose-300 th-blink" in pill and "deepseek credit: deepseek credit EXHAUSTED" in pill
-        assert "DEGRADED" in pill
+        assert "¥0.00" not in pill and "DEGRADED" in pill
+        menu = c.get("/agent/menu").text
+        assert "¥0.00" in menu and "EXHAUSTED" in menu and "text-rose-300" in menu
         # the Agent page: the credit line and the last failed job
         page = c.get("/agent").text
         assert "deepseek credit" in page and "¥0.00" in page and "last failed job at" in page and "Insufficient Balance" in page
@@ -112,14 +113,14 @@ def test_the_pill_the_page_and_the_run_cards(db, engine, mod, monkeypatch):  # n
         assert c.post("/api/agent/heartbeat", json=body, headers={"X-API-Key": "k-test"}).status_code == 200
         db.expire_all()                                           # the client wrote through its own session
         pill = c.get("/agent/pill").text
-        assert "¥120.00" in pill and "bg-slate-700/60 text-slate-300" in pill and "DEGRADED" not in pill
+        assert "¥120.00" not in pill and "DEGRADED" not in pill
+        assert "¥120.00" in c.get("/agent/menu").text
         assert agent_routes.agent_fault(db) is None
         assert "may not be polling" in c.get("/agent/menu").text
         # an older heartbeat.sh (no credit object): no badge at all
         body["health"] = {"agent_ok": True, "gateway": "active", "disk_pct": 10}
         assert c.post("/api/agent/heartbeat", json=body, headers={"X-API-Key": "k-test"}).status_code == 200
         db.expire_all()                                           # the client wrote through its own session
-        pill = c.get("/agent/pill").text
-        assert "credit" not in pill
+        assert "not reported" in c.get("/agent/menu").text
     finally:
         c.app.dependency_overrides.clear()

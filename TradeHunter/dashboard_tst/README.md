@@ -227,6 +227,12 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-01 - v4.300: the credit badge leaves the nav pill
+
+The user: *"with the credit shown in the dropdown, you can remove the credit next to the nous hermes"*. `_agent_pill.html`
+no longer carries the v4.285 badge; the balance is in the Nous Hermes dropdown (v4.299), and the pill's dot still goes
+amber when the credit is low or out (the health verdict). `test_agent_credit` reads the balance from the menu.
+
 ### 2026-12-01 - v4.299: the Nous Hermes dropdown (jobs, credit, delete); the runs card leaves the Watchlist; the magnifying glass
 
 The user, on the "Active MATP runs" card in the Watchlist column: *"I prefer not shown this here, if there is any
