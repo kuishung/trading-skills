@@ -227,6 +227,28 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-01 - v4.299: the Nous Hermes dropdown (jobs, credit, delete); the runs card leaves the Watchlist; the magnifying glass
+
+The user, on the "Active MATP runs" card in the Watchlist column: *"I prefer not shown this here, if there is any
+jobs running i need it to shown in a dropdown on nous hermes. the balance in deepseek also show in a dropdown. I also
+need to be able to delete jobs in the queue."* And: *"remove the run botton and make it a magnifying glass within the
+ticker text box"*.
+
+- **The Nous Hermes pill is a dropdown** (`base.html`: a `<details>` like the Settings gear; the pill fragment is its
+  summary, so the dot and the credit badge still self-refresh). Its body `GET /agent/menu` (`_agent_menu.html`,
+  `routes/agent._pill_context` + `_active_context`): the status line with the Agent-page link, the **model credit**
+  (provider, balance, level words, when checked - "not reported" on an older heartbeat), and the **jobs in the
+  queue** - every pending / running MATP refresh request with its progress bar, requester, time, note and the stale
+  warning - with **↻ retry** (stale ones) and **✕ delete** (any, after a confirm) for moderators:
+  `POST /agent/runs/{id}/retry` (the same `requeue()` as the Watchlist's) and `POST /agent/runs/{id}/delete` (the row
+  removed; the agent's next poll no longer sees it). Loaded when the dropdown opens and every 8 s while open.
+- **The Active-runs card is gone from the Watchlist column.** `#runsbox` stays hidden because its calm poller is
+  what reloads the board once a watched run completes; `_runs_panel.html` keeps only that. `/matp/runs` and
+  `/matp/runs/{id}/retry` still answer (nothing visible).
+- **The ticker box**: the "↻ Run" button is replaced by a magnifying glass inside the box (`#tickerRun`, submit).
+- Tests: `test_agent_menu` (the menu, delete, retry, a member refused, the markup), `test_agent_credit` (the fault
+  text now read from the menu).
+
 ### 2026-12-01 - v4.298: drawing tools - the price typed in on a double-click
 
 The user: *"in the drawing tool of the chart, if the tool are drawing in price level when double click user can

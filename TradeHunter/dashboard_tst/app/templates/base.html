@@ -400,14 +400,23 @@
         {# v4.193: the Settings dropdown and the Admin link moved to the gear beside the theme toggle #}
       </nav>
 
-      {# Nous Hermes heartbeat pill (any approved member) — self-refreshes; click -> /agent #}
-      <a href="/agent" id="agentpill"
-         hx-get="/agent/pill" hx-trigger="load" hx-swap="innerHTML"
-         class="ml-auto shrink-0 flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm hover:bg-slate-800/70 transition"
-         title="Nous Hermes agent status">
-        <span class="h-2 w-2 rounded-full shrink-0 bg-slate-600"></span>
-        <span class="hidden sm:inline text-white">Nous Hermes</span>
-      </a>
+      {# Nous Hermes heartbeat pill (any approved member) — self-refreshes. v4.299: a DROPDOWN (user: "if there
+         is any jobs running i need it to shown in a dropdown on nous hermes; the balance in deepseek also show in a
+         dropdown; I also need to be able to delete jobs in the queue"): the pill is the summary, the panel is
+         /agent/menu - the status, the model credit, the jobs in the queue with retry / delete for moderators -
+         loaded on open and every 8 s while open. The Agent page is linked from inside. #}
+      <details id="agentMenu" class="relative shrink-0 ml-auto">
+        <summary id="agentpill" hx-get="/agent/pill" hx-trigger="load" hx-swap="innerHTML"
+                 class="cursor-pointer list-none flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm hover:bg-slate-800/70 transition"
+                 title="Nous Hermes agent - the jobs, the credit, the status">
+          <span class="h-2 w-2 rounded-full shrink-0 bg-slate-600"></span>
+          <span class="hidden sm:inline text-white">Nous Hermes</span>
+        </summary>
+        <div id="agentMenuBody" class="absolute right-0 mt-2 w-80 max-w-[92vw] rounded-lg border border-slate-800 bg-slate-900 shadow-xl p-3 z-30 text-sm"
+             hx-get="/agent/menu" hx-trigger="load, toggle from:#agentMenu, every 8s [document.getElementById('agentMenu').open]" hx-swap="innerHTML">
+          <p class="text-xs text-slate-500">Loading&hellip;</p>
+        </div>
+      </details>
 
       {% if user.is_admin %}
       {# v4.193 (user: "the setting menu i want to move it to the toggle dark light and i want to use the logo to

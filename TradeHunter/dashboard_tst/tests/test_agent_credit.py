@@ -105,7 +105,7 @@ def test_the_pill_the_page_and_the_run_cards(db, engine, mod, monkeypatch):  # n
         assert agent_routes.agent_fault(db).startswith("deepseek credit EXHAUSTED")
         runs = c.get("/agent/active").text
         assert "deepseek credit EXHAUSTED" in runs and "may not be polling" not in runs
-        panel = c.get("/matp/runs").text
+        panel = c.get("/agent/menu").text                      # v4.299: the Nous Hermes dropdown
         assert "deepseek credit EXHAUSTED" in panel and "may not be polling" not in panel
         # a healthy, funded agent: a slate badge, no fault
         body["health"] = _health(120.0)
@@ -114,7 +114,7 @@ def test_the_pill_the_page_and_the_run_cards(db, engine, mod, monkeypatch):  # n
         pill = c.get("/agent/pill").text
         assert "¥120.00" in pill and "bg-slate-700/60 text-slate-300" in pill and "DEGRADED" not in pill
         assert agent_routes.agent_fault(db) is None
-        assert "may not be polling" in c.get("/matp/runs").text
+        assert "may not be polling" in c.get("/agent/menu").text
         # an older heartbeat.sh (no credit object): no badge at all
         body["health"] = {"agent_ok": True, "gateway": "active", "disk_pct": 10}
         assert c.post("/api/agent/heartbeat", json=body, headers={"X-API-Key": "k-test"}).status_code == 200

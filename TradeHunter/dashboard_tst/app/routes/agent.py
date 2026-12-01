@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import AgentHeartbeat, MATPRefreshRequest, User
-from ..security import require_user
+from ..security import require_moderator, require_user
 
 router = APIRouter(prefix="/agent", tags=["agent"])
 templates = Jinja2Templates(
@@ -237,14 +237,9 @@ def agent_status(
     )
 
 
-@router.get("/pill", response_class=HTMLResponse)
-def agent_pill(
-    request: Request,
-    user: User = Depends(require_user),
-    db: Session = Depends(get_db),
-):
-    """Tiny nav-bar pill fragment: Nous Hermes liveness dot + label, HTMX-polled
-    on every page. Links to /agent for the full view."""
+def _pill_context(db: Session) -> dict:
+    """The nav pill's figures (v4.299: shared with the dropdown, /agent/menu): the beat, online, the status words,
+    whether a MATP run is live, the poll cadence, the health verdict and the model credit."""
     now = _dt.datetime.now(_dt.timezone.utc)
     r = (
         db.query(AgentHeartbeat).filter(AgentHeartbeat.agent == "nous_hermes").first()
@@ -290,13 +285,74 @@ def agent_pill(
     # v4.285 (user: "can tradehunter has a indicator next to nous hermes to show the credit?"): the model
     # credit beside the name, from the heartbeat; None (no badge) while the agent is on an older heartbeat.sh
     credit = credit_view(r.health if (r is not None and isinstance(r.health, dict)) else None) if online else None
-    return templates.TemplateResponse(
-        request, "_agent_pill.html",
-        {
-            "has_beat": r is not None, "online": online, "status_text": status_text,
-            "working": working, "poll_in": poll_in, "verdict": verdict, "credit": credit,
-        },
-    )
+    return {
+        "has_beat": r is not None, "online": online, "status_text": status_text,
+        "working": working, "poll_in": poll_in, "verdict": verdict, "credit": credit,
+    }
+
+
+@router.get("/pill", response_class=HTMLResponse)
+def agent_pill(
+    request: Request,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    """Tiny nav-bar pill fragment: Nous Hermes liveness dot + label, HTMX-polled
+    on every page. Since v4.299 it is the summary of the Nous Hermes dropdown."""
+    return templates.TemplateResponse(request, "_agent_pill.html", _pill_context(db))
+
+
+def _menu(request: Request, user: User, db: Session):
+    ctx = _pill_context(db)
+    ctx.update(_active_context(db))
+    ctx["user"] = user
+    return templates.TemplateResponse(request, "_agent_menu.html", ctx)
+
+
+@router.get("/menu", response_class=HTMLResponse)
+def agent_menu(
+    request: Request,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    """v4.299: the Nous Hermes dropdown's body - the status line, the model credit and the jobs in the queue
+    (pending / running MATP refresh requests) with retry / delete for moderators. Loaded when the dropdown opens
+    and every 8 s while it is open (the trigger is on the panel in base.html)."""
+    return _menu(request, user, db)
+
+
+@router.post("/runs/{rid}/retry", response_class=HTMLResponse)
+def agent_run_retry(
+    rid: int,
+    request: Request,
+    user: User = Depends(require_moderator),
+    db: Session = Depends(get_db),
+):
+    """v4.299: the dropdown's retry - the same re-queue as the Watchlist's (routes/matp.retry_run)."""
+    from ..services.matp_queue import requeue  # noqa: PLC0415
+
+    r = db.get(MATPRefreshRequest, rid)
+    if r is not None and r.status in _OPEN_STATES:
+        requeue(r, _dt.datetime.now(_dt.timezone.utc), "re-queued by " + (user.display_name or user.email or "a moderator"))
+        r.requeues = 0
+        db.commit()
+    return _menu(request, user, db)
+
+
+@router.post("/runs/{rid}/delete", response_class=HTMLResponse)
+def agent_run_delete(
+    rid: int,
+    request: Request,
+    user: User = Depends(require_moderator),
+    db: Session = Depends(get_db),
+):
+    """v4.299 (user: "I also need to be able to delete jobs in the queue"): a moderator removes an open request
+    outright - the agent's next poll no longer sees it, and a status it still posts for the id answers 404."""
+    r = db.get(MATPRefreshRequest, rid)
+    if r is not None and r.status in _OPEN_STATES:
+        db.delete(r)
+        db.commit()
+    return _menu(request, user, db)
 
 
 # ---------------------------------------------------------------------------

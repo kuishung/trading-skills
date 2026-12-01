@@ -1,60 +1,13 @@
-{# Active-runs panel. Calm by design: it does NOT churn while a run is in
-   progress — it shows a quiet status and polls just often enough to notice the
-   run finishing, then reloads the board ONCE. Context: items, poll_in, wl, sym,
-   completed, reload_url. #}
-{% from "_time.html" import localtime %}
+{# v4.299 (user: "I prefer not shown this here, if there is any jobs running i need it to shown in a dropdown on
+   nous hermes"): the Active-runs CARD is gone from the Watchlist column - the jobs, their progress and the retry /
+   delete buttons live in the Nous Hermes dropdown (_agent_menu.html). What stays here is the calm poller that
+   reloads the board ONCE when a watched run completes, inside the hidden #runsbox. Context: items, poll_in, wl,
+   sym, completed, reload_url (routes/matp._runs_context). #}
 {% if items %}
 {% if poll_in %}
-{# self-poller: schedule exactly one calm next poll (carries wl/sym so the board
-   can be reloaded once the run completes). #}
 <div hx-get="/matp/runs?poll=1&wl={{ wl }}&sym={{ sym }}" hx-trigger="load delay:{{ poll_in }}s"
      hx-target="#runsbox" hx-swap="innerHTML"></div>
 {% endif %}
-<div class="rounded-lg border border-slate-800 bg-slate-900/40 p-3">
-  <div class="text-xs text-slate-400 mb-2 flex items-center justify-between">
-    <span>Active MATP runs{% if not poll_in %} <span class="text-slate-600">&middot; paused</span>{% endif %}</span>
-    <button type="button" hx-get="/matp/runs?poll=1&wl={{ wl }}&sym={{ sym }}" hx-target="#runsbox" hx-swap="innerHTML"
-            class="text-slate-500 hover:text-emerald-300" title="Check now">&#8635;</button>
-  </div>
-  <div class="space-y-2">
-    {% for it in items %}
-    {% set r = it.r %}
-    <div class="text-sm">
-      <div class="flex items-center justify-between mb-0.5">
-        <span class="text-slate-200 truncate">
-          {% if r.scope == 'filter' %}{{ r.filter.description if r.filter else 'filter #' ~ r.filter_id }}<span class="text-slate-500 text-xs"> &middot; filter</span>
-          {% else %}{{ r.symbol }}<span class="text-slate-500 text-xs"> &middot; ticker</span>{% endif %}
-        </span>
-        <span class="text-xs shrink-0 {% if it.stale %}text-rose-300{% elif r.status == 'running' %}text-emerald-300{% else %}text-amber-300{% endif %}">
-          {% if r.status == 'running' %}&#9679; running{% if r.progress_total %} {{ r.progress_done or 0 }}/{{ r.progress_total }}{% endif %}
-          {% else %}&#9675; queued{% if it.waited is not none %} {{ it.waited }}m{% endif %}{% endif %}
-        </span>
-      </div>
-      <div class="text-[11px] {% if it.stale %}text-rose-300{% else %}text-slate-500{% endif %}">
-        {% if r.status == 'running' %}working&hellip;{% else %}waiting for the agent (polls ~10&nbsp;min){% endif %}
-        &middot; {{ r.requester.display_name if r.requester else "someone" }}
-        &middot; {{ localtime(r.created_at, time_only=True) }}
-      </div>
-      {% if r.note %}
-      <div class="text-[11px] text-slate-400 italic mt-0.5">&ldquo;{{ r.note }}&rdquo;</div>
-      {% endif %}
-      {% if it.stale %}
-      <div class="flex items-start justify-between gap-2 mt-1">
-        <div class="text-[11px] text-rose-300">
-          &#9888; no progress {% if r.status == 'pending' %}after {{ it.waited }}m &mdash; {% if agent_fault %}{{ agent_fault }} (see the <a href="/agent" class="underline hover:text-rose-200">Agent</a> page){% else %}the agent may not be polling (see the <a href="/agent" class="underline hover:text-rose-200">Agent</a> page){% endif %}{% else %}for {{ it.idle }}m &mdash; {% if agent_fault %}{{ agent_fault }}{% else %}may be stuck{% endif %}; re-queued automatically after 20m{% endif %}.
-        </div>
-        {% if user.can_moderate %}
-        <button type="button" hx-post="/matp/runs/{{ r.id }}/retry" hx-vals='{"wl": "{{ wl }}", "sym": "{{ sym }}"}'
-                hx-target="#runsbox" hx-swap="innerHTML"
-                class="shrink-0 text-[11px] px-2 py-0.5 rounded border border-rose-500/50 text-rose-200 hover:bg-rose-500/15 transition"
-                title="Re-queue this request so the agent re-runs it on its next poll">&#8635; retry</button>
-        {% endif %}
-      </div>
-      {% endif %}
-    </div>
-    {% endfor %}
-  </div>
-</div>
 {% elif completed %}
 {# a watched run just finished → reload the board ONCE, then go quiet #}
 <div hx-get="/matp/watchlist?wl={{ wl }}&sym={{ sym }}" hx-trigger="load" hx-target="#wlbox" hx-swap="innerHTML"></div>

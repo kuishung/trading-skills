@@ -36,11 +36,17 @@
   <span class="hidden sm:block text-slate-700">|</span>
   <form method="post" action="/matp/run-ticker" class="flex items-center gap-2">
     <span class="text-xs text-slate-500">Ticker</span>
-    <input name="symbol" id="tickerInput" list="tickerOptions" placeholder="ticker or company name…"
-           autocomplete="off" required
-           class="w-52 rounded bg-slate-950/60 border border-slate-700 px-2 py-1 text-sm focus:border-emerald-500 outline-none">
+    {# v4.299 (user: "remove the run botton and make it a magnifying glass within the ticker text box") #}
+    <div class="relative">
+      <input name="symbol" id="tickerInput" list="tickerOptions" placeholder="ticker or company name…"
+             autocomplete="off" required
+             class="w-52 rounded bg-slate-950/60 border border-slate-700 pl-2 pr-7 py-1 text-sm focus:border-emerald-500 outline-none">
+      <button type="submit" id="tickerRun" title="Run MATP for this ticker" aria-label="Run MATP for this ticker"
+              class="absolute right-1 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-emerald-300 transition">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      </button>
+    </div>
     <datalist id="tickerOptions"></datalist>
-    <button class="text-xs px-2.5 py-1 rounded border border-slate-700 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 transition">&#8635; Run</button>
   </form>
 </div>
 <script>
@@ -132,7 +138,10 @@
     {# `refreshRuns from:body` — the + quick-add returns that HX-Trigger, so a
        newly queued first calculation shows up here immediately. Without it the
        panel would stay blank until its own poll, which STOPS while idle. #}
-    <div id="runsbox" class="shrink-0 empty:hidden mb-2"
+    {# v4.299 (user: "I prefer not shown this here"): the runs card is gone from the column - the jobs live in the
+       Nous Hermes dropdown in the nav. The box stays, HIDDEN, because its poller is what reloads the board once a
+       run completes (_runs_panel.html keeps only that). #}
+    <div id="runsbox" class="hidden"
          hx-get="/matp/runs?wl={{ sel_wl }}&sym={{ sel.symbol if sel else '' }}"
          hx-trigger="load, refreshRuns from:body" hx-swap="innerHTML"></div>
     <div id="wlbox" class="flex-1 min-h-0 overflow-y-auto pr-1"

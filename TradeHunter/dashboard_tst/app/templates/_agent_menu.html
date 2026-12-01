@@ -1,0 +1,86 @@
+{# v4.299: the Nous Hermes DROPDOWN under the nav pill (user: "if there is any jobs running i need it to shown in a
+   dropdown on nous hermes; the balance in deepseek also show in a dropdown; I also need to be able to delete jobs in
+   the queue"). Context: online, status_text, verdict, credit (routes/agent._pill_context), items, agent_fault
+   (_active_context), user. Reloaded by the panel's own trigger (on open, then every 8 s while open) and by the
+   retry / delete buttons, which answer with this fragment. #}
+{% from "_time.html" import localtime %}
+{% set state = (verdict.state if verdict else 'unknown') %}
+{% set dot = 'bg-emerald-400' if (online and state == 'ok') else ('bg-amber-400' if online else ('bg-rose-500' if has_beat else 'bg-slate-600')) %}
+<div class="flex items-center justify-between gap-2 mb-2">
+  <span class="text-xs text-slate-400 truncate"><span class="inline-block h-2 w-2 rounded-full {{ dot }} mr-1.5 align-middle"></span>{{ status_text }}</span>
+  <a href="/agent" class="text-xs text-orange-300 hover:underline shrink-0">Agent page &rarr;</a>
+</div>
+{% if verdict and verdict.state == 'degraded' %}
+<div class="text-[11px] text-amber-300 mb-2">&#9888; {{ verdict.reasons|join('; ') }}</div>
+{% endif %}
+
+<div class="rounded border border-slate-800 bg-slate-950/40 px-2.5 py-2 mb-2">
+  <div class="text-[10px] uppercase tracking-wide text-slate-600 mb-0.5">Model credit</div>
+  {% if credit %}
+  <div class="text-xs tabular-nums
+              {% if credit.level == 'out' %}text-rose-300{% elif credit.level == 'low' %}text-amber-300{% elif credit.level == 'ok' %}text-slate-200{% else %}text-slate-500{% endif %}">
+    <b>{{ credit.provider }}</b> {{ credit.text }}
+    {% if credit.level == 'out' %} &middot; EXHAUSTED - every model call fails until it is topped up
+    {% elif credit.level == 'low' %} &middot; low - top up before it runs out
+    {% elif credit.level == 'unknown' and credit.reason %} &middot; {{ credit.reason }}{% endif %}
+  </div>
+  {% if credit.checked_at %}<div class="text-[11px] text-slate-600">checked {{ credit.checked_at }}</div>{% endif %}
+  {% else %}
+  <div class="text-xs text-slate-500">not reported{% if not online %} - the agent is not online{% else %} - the agent's heartbeat is older than 1.9.0{% endif %}</div>
+  {% endif %}
+</div>
+
+<div class="text-[10px] uppercase tracking-wide text-slate-600 mb-1 flex items-center justify-between">
+  <span>Jobs in the queue{% if items %} &middot; {{ items|length }}{% endif %}</span>
+  <button type="button" hx-get="/agent/menu" hx-target="#agentMenuBody" hx-swap="innerHTML"
+          class="text-slate-500 hover:text-emerald-300" title="Check now">&#8635;</button>
+</div>
+{% if items %}
+<div class="space-y-2.5">
+  {% for it in items %}
+  {% set r = it.r %}
+  <div class="rounded border border-slate-800 bg-slate-950/40 px-2.5 py-2">
+    <div class="flex items-center justify-between gap-2 text-sm">
+      <span class="text-slate-200 truncate">{{ it.label }}<span class="text-slate-500 text-xs"> &middot; {{ r.scope }}</span></span>
+      <span class="text-xs shrink-0 {% if it.stale %}text-rose-300{% elif r.status == 'running' %}text-emerald-300{% else %}text-amber-300{% endif %}">
+        {% if r.status == 'running' %}&#9679; running{% if it.pct is not none %} {{ it.pct }}%{% endif %}
+        {% else %}&#9675; queued{% if it.waited is not none %} {{ it.waited }}m{% endif %}{% endif %}
+      </span>
+    </div>
+    <div class="h-1.5 rounded-full bg-slate-800 overflow-hidden mt-1">
+      {% if it.pct is not none %}
+      <div class="h-full rounded-full {% if it.stale %}bg-rose-500{% else %}bg-emerald-500{% endif %} transition-all duration-700 ease-out" style="width: {{ it.pct }}%"></div>
+      {% else %}
+      <div class="h-full w-1/3 rounded-full {% if it.stale %}bg-rose-500{% else %}bg-amber-500/70 animate-pulse{% endif %}"></div>
+      {% endif %}
+    </div>
+    <div class="text-[11px] mt-1 {% if it.stale %}text-rose-300{% else %}text-slate-500{% endif %}">
+      {% if r.status == 'running' %}{% if r.progress_total %}{{ r.progress_done or 0 }}/{{ r.progress_total }} tickers &middot; {% endif %}working{% if it.ran is not none %} &middot; {{ it.ran }}m{% endif %}
+      {% else %}waiting for the agent (polls ~10&nbsp;min){% endif %}
+      &middot; {{ r.requester.display_name if r.requester else "someone" }}{% if r.created_at %} &middot; {{ localtime(r.created_at, time_only=True) }}{% endif %}
+    </div>
+    {% if r.note %}<div class="text-[11px] text-slate-400 italic mt-0.5">&ldquo;{{ r.note }}&rdquo;</div>{% endif %}
+    {% if it.stale %}
+    <div class="text-[11px] text-rose-300 mt-0.5">
+      &#9888; no progress {% if r.status == 'pending' %}after {{ it.waited }}m &mdash; {% if agent_fault %}{{ agent_fault }}{% else %}the agent may not be polling{% endif %}{% else %}for {{ it.idle }}m &mdash; {% if agent_fault %}{{ agent_fault }}{% else %}the agent may be stuck{% endif %}; re-queued automatically after 20m{% endif %}.
+    </div>
+    {% endif %}
+    {% if user.can_moderate %}
+    <div class="flex items-center justify-end gap-1.5 mt-1.5">
+      {% if it.stale %}
+      <button type="button" hx-post="/agent/runs/{{ r.id }}/retry" hx-target="#agentMenuBody" hx-swap="innerHTML"
+              class="text-[11px] px-2 py-0.5 rounded border border-rose-500/50 text-rose-200 hover:bg-rose-500/15 transition"
+              title="Re-queue this job so the agent re-runs it on its next poll">&#8635; retry</button>
+      {% endif %}
+      <button type="button" hx-post="/agent/runs/{{ r.id }}/delete" hx-target="#agentMenuBody" hx-swap="innerHTML"
+              hx-confirm="Delete the {{ it.label }} job from the queue?"
+              class="text-[11px] px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:border-rose-500 hover:text-rose-300 transition"
+              title="Delete this job from the queue (the agent will not run it)">&#10005; delete</button>
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<p class="text-xs text-slate-500">No jobs in the queue.</p>
+{% endif %}
