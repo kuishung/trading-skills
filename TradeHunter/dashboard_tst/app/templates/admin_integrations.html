@@ -106,6 +106,62 @@
     <p class="text-[11px] text-slate-600 mt-1">Takes effect at once for every open discussion. Replies already stored are not re-sent. The bot's own copies are never read back, so nothing loops.</p>
   </section>
 
+  {# v4.304 (CALENDAR_ALERTS_DESIGN.md §7): the Calendar alerts card - one daily digest of the day's releases and
+     earnings into two shared topics / channels ("all events stays within the same topic not opening new topic each
+     event") and to each linked member privately; "the admin can select the time when it gets the events sent" #}
+  <section class="rounded-lg border border-slate-800 bg-slate-900/40 p-4" id="cal-alerts">
+    <div class="flex items-center justify-between gap-3 flex-wrap mb-3">
+      <div>
+        <h2 class="text-lg font-medium">Calendar alerts</h2>
+        <p class="text-xs text-slate-500 mt-0.5">Once a day: the Macro Insights releases (CPI, PCE, PPI, the Fed decision, jobs, GDP) into the
+          Macro Events topic / channel, the earnings of every ticker members subscribed to into the Earnings topic / channel, and each
+          member's own picks to the chat they linked on their profile. Nothing due = nothing sent.
+          {% if cal.on %}<span class="text-emerald-300">On.</span>{% else %}<span class="text-slate-500">Off.</span>{% endif %}</p>
+      </div>
+    </div>
+    {% if calsent %}<div class="mb-3 rounded-lg border border-sky-600/40 bg-sky-500/10 px-3 py-2 text-xs text-sky-200">Send now - {{ calsent }}</div>{% endif %}
+    <label class="flex items-center gap-2 text-sm text-slate-200 cursor-pointer mb-3">
+      <input type="checkbox" name="cal_alerts_on" value="1" {% if cal.on %}checked{% endif %} class="accent-emerald-500">
+      Send the daily calendar digests
+    </label>
+    <div class="space-y-3">
+      <div>
+        <label class="block text-sm text-slate-300 mb-1" for="cal_alerts_time">Send time (HH:MM, MYT)</label>
+        <input id="cal_alerts_time" name="cal_alerts_time" type="text" value="{{ cal.time }}" placeholder="20:00" maxlength="5"
+               class="w-28 rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-sm text-slate-100 font-mono">
+        <p class="text-[11px] text-slate-600 mt-1">20:00 MYT is 07:00 ET in US summer time, 08:00 in winter - before the open, about the day that is about to trade.</p>
+      </div>
+      {% for f in [("cal_alerts_tg_macro_topic", "Telegram topic id - Macro Events", cal.tg_macro, "telegram"),
+                   ("cal_alerts_tg_earn_topic", "Telegram topic id - Earnings", cal.tg_earn, "telegram"),
+                   ("cal_alerts_dc_macro_channel", "Discord channel id - Macro Events", cal.dc_macro, "discord"),
+                   ("cal_alerts_dc_earn_channel", "Discord channel id - Earnings", cal.dc_earn, "discord")] %}
+      <div>
+        <label class="block text-sm text-slate-300 mb-1" for="{{ f[0] }}">{{ f[1] }}</label>
+        <input id="{{ f[0] }}" name="{{ f[0] }}" type="text" value="{{ f[2] }}"
+               class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-sm text-slate-100 font-mono">
+        <p class="text-[11px] text-slate-600 mt-1">{% if f[3] == 'telegram' %}The topic's message_thread_id in the discussions group - the number in the topic's link (t.me/c/&lt;group&gt;/<b>&lt;this&gt;</b>).{% else %}The channel id (Discord → right-click the channel → Copy Channel ID; a thread id works too).{% endif %}</p>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="mt-4 rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2 text-xs text-slate-400 space-y-1">
+      <p>Last run: <b class="text-slate-200">{{ cal.last_run }}</b>{% if cal.last %} · {{ cal.last }}{% endif %}</p>
+      <p>Next: {{ cal.next_due }}{% if cal.state.last_error %} · <span class="text-amber-300">last error: {{ cal.state.last_error }}</span>{% endif %}</p>
+      {% if cal.members %}
+      <p class="pt-1 text-slate-500">Members linked:</p>
+      <ul class="space-y-0.5">
+        {% for m in cal.members %}
+        <li><b class="text-slate-200">{{ m.name }}</b> · alerts to {{ m.channels|join(", ") or "nowhere" }} · {{ m.econ }} release{{ '' if m.econ == 1 else 's' }}, {{ m.earn }} ticker{{ '' if m.earn == 1 else 's' }}</li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="text-slate-600">No member has linked a chat or subscribed yet.</p>{% endif %}
+    </div>
+    <div class="mt-3 flex items-center gap-3">
+      <button type="submit" formaction="/admin/cal-alerts/send-now" formmethod="post"
+              class="rounded-lg border border-slate-600 hover:border-emerald-500 px-3 py-1.5 text-sm text-slate-200 transition">Send now</button>
+      <span class="text-[11px] text-slate-600">Sends today's digests at once (the saved settings - press Save first after a change), even if they already went out.</span>
+    </div>
+  </section>
+
   <div class="flex items-center gap-3">
     <button type="submit" class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-sm font-medium text-white transition">Save</button>
     <span class="text-xs text-slate-500">Used at once - no restart. Hermes's <code class="text-slate-400">app\.env</code> is untouched.</span>

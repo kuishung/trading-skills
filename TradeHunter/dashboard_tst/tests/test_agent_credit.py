@@ -51,11 +51,11 @@ def test_job_error_view_is_fresh_and_plain():
     assert agent_routes.job_error_view(old, now) is None          # stale: history, not a current fault
     # v4.290 (the user: "credit is top up"): the 402 with the credit fine is a calm note that names the balance
     h = _health(50.0, job_err="RuntimeError: Error code: 402 - Insufficient Balance (request_id: x)",
-                at="2026-12-01 13:40:29")
+                at=(now - _dt.timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S"))   # fresh against the real clock
     je = agent_routes.job_error_view(h, now)
     assert je["stale"] is True and je["text"] == (
-        "the poll at 13:40 failed on credit (HTTP 402 Insufficient Balance) - topped up since (deepseek credit "
-        "¥50.00); the next poll runs on it")
+        "the poll at %s failed on credit (HTTP 402 Insufficient Balance) - topped up since (deepseek credit "
+        "¥50.00); the next poll runs on it" % (now - _dt.timedelta(minutes=5)).strftime("%H:%M"))
     assert agent_routes.job_error_view(_health(0.0, job_err="Insufficient Balance"), now)["stale"] is False
     assert agent_routes.job_error_view(_health(50.0, job_err="boom"), now)["stale"] is False
     assert agent_routes.job_error_view(_health(), now) is None

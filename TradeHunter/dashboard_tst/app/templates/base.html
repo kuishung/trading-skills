@@ -496,6 +496,7 @@
             <div class="text-sm text-slate-200 truncate">{{ user.display_name or user.email }}</div>
             <div class="text-xs text-slate-500">{{ user.role_label }}{% if user.email and user.display_name %} &middot; {{ user.email }}{% endif %}</div>
           </div>
+          <a href="/me" class="block px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-orange-300">My profile</a>
           <a href="/profile" class="block px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-orange-300">Profile</a>
           <form method="post" action="/logout">
             <button class="w-full text-left px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-rose-400 flex items-center gap-2">

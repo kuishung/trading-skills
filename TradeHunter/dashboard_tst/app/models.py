@@ -875,6 +875,41 @@ class ChartDrawing(Base):
     )
 
 
+class CalSubscription(Base):
+    """v4.304 (CALENDAR_ALERTS_DESIGN.md §2.1): what a member ticked on the Calendar page - a release by TITLE
+    (``kind`` = econ, every month's print) or a ticker (``kind`` = earn, every quarter). One row per
+    (member, kind, key)."""
+
+    __tablename__ = "cal_subscriptions"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String(8), nullable=False)                       # econ | earn
+    key = Column(String(120), nullable=False)                      # the release title | the ticker
+    created_at = Column(DateTime, default=_utcnow)
+
+    user = relationship("User")
+
+    __table_args__ = (UniqueConstraint("user_id", "kind", "key", name="uq_cal_sub_user_kind_key"),)
+
+
+class CalAlertSend(Base):
+    """v4.304 (CALENDAR_ALERTS_DESIGN.md §2.2): one row per digest that went out (or failed, or had nothing to
+    say), keyed ``"<day>:<scope>:<channel>:<user_id or 0>"`` so a restart never repeats a day's digest."""
+
+    __tablename__ = "cal_alert_sends"
+
+    id = Column(Integer, primary_key=True)
+    key = Column(String(80), nullable=False, unique=True)
+    day = Column(String(10), nullable=False, index=True)           # the US market date
+    scope = Column(String(10), nullable=False)                     # macro | earn | member
+    channel = Column(String(10), nullable=False)                   # telegram | discord
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    status = Column(String(10), nullable=False)                    # sent | error | skipped
+    error = Column(Text, nullable=True)
+    sent_at = Column(DateTime, nullable=True)
+
+
 class OptionSpread(Base):
     """A vertical option spread the member is tracking, so the platform can grade
     it against the management rule every time they look.

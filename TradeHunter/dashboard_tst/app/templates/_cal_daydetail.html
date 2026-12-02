@@ -5,8 +5,22 @@
    every reporter with its consensus EPS. Same two colours as the grid, so the
    eye carries the mapping across.
 
-   Context: sel (date), today, sel_econ, sel_earn, my_syms. #}
+   v4.304: a BELL on every release and every reporter subscribes the member to it for the daily
+   Telegram / Discord digest (POST /calendar/subscribe; CALENDAR_ALERTS_DESIGN.md §6). The user: "the user
+   when in the calendar page can have an access to tick which event it want it to be sent (what subsribed)".
+
+   Context: sel (date), today, sel_econ, sel_earn, my_syms, subs_econ, subs_earn, alerts_note. #}
 {% from "_time.html" import localtime %}
+
+{# The bell: on = subscribed (filled, emerald), off = outline (slate). The script below flips it in place. #}
+{% macro bell(kind, key, on) -%}
+<button type="button" class="cal-bell shrink-0 leading-none transition {% if on %}text-emerald-300{% else %}text-slate-600 hover:text-slate-300{% endif %}"
+        data-kind="{{ kind }}" data-key="{{ key }}" aria-pressed="{{ 'true' if on else 'false' }}"
+        title="{{ 'Send me this release in the daily digest' if kind == 'econ' else "Send me this ticker's earnings in the daily digest" }}"
+        aria-label="Subscribe to {{ key }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="{{ 'currentColor' if on else 'none' }}"
+        stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></button>
+{%- endmacro %}
 
 <div class="p-3 flex flex-col gap-4">
 
@@ -38,6 +52,7 @@
             {% elif e.importance == 0 %}<span class="text-amber-400 text-[11px]" title="Medium impact">&#9679;&#9679;</span>
             {% else %}<span class="text-slate-600 text-[11px]" title="Low impact">&#9679;</span>{% endif %}
             <span class="text-[11px] text-slate-500" title="{{ e.country_label }}">{{ e.country }}</span>
+            <span class="ml-auto self-center">{{ bell("econ", e.title, (e.title | trim) in (subs_econ or [])) }}</span>
           </div>
           <div class="text-[13px] text-slate-200 leading-snug">
             {% if e.comment %}<span class="th-help" tabindex="0" data-tip="{{ e.comment }}">{{ e.title }}</span>
@@ -92,6 +107,7 @@
               {% elif r.when == "post" %}<span class="text-[11px] px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 font-semibold" title="After market close — reports after the market closes">AMC</span>
               {% else %}<span class="text-[11px] px-1.5 py-0.5 rounded bg-slate-700/40 text-slate-400 font-semibold" title="Time not supplied by the source">TBD</span>{% endif %}
               <span class="ml-auto text-[12px] text-slate-500 tabular-nums whitespace-nowrap">{{ r.market_cap_disp or "" }}</span>
+              <span class="self-center">{{ bell("earn", r.symbol, (r.symbol | upper) in (subs_earn or [])) }}</span>
             </div>
             <div class="text-[12px] text-slate-400 truncate">{{ r.name }}</div>
             <div class="flex items-baseline gap-3 text-[12px] tabular-nums">
@@ -110,4 +126,41 @@
     {% endif %}
   </section>
 
+  {% if alerts_note %}<p class="text-[11px] text-slate-500">{{ alerts_note }}</p>{% endif %}
+
 </div>
+
+{# v4.304: one delegated listener on document, bound once - the panel is swapped by HTMX, the bells are not. #}
+<script>
+(function () {
+  if (window.__calBellBound) return;
+  window.__calBellBound = true;
+  var ON = ["text-emerald-300"], OFF = ["text-slate-600", "hover:text-slate-300"];
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest && ev.target.closest("button.cal-bell");
+    if (!b || b.dataset.busy) return;
+    ev.preventDefault();
+    var want = b.getAttribute("aria-pressed") !== "true", title = b.dataset.t0 || (b.dataset.t0 = b.title);
+    b.dataset.busy = "1";
+    fetch("/calendar/subscribe", {
+      method: "POST", credentials: "same-origin",
+      headers: {"Content-Type": "application/json", "Accept": "application/json"},
+      body: JSON.stringify({kind: b.dataset.kind, key: b.dataset.key, on: want})
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok || !j.ok) throw new Error(j.error || ("The server answered " + r.status));
+        return j;
+      });
+    }).then(function (j) {
+      var on = !!j.on;
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+      (on ? OFF : ON).forEach(function (c) { b.classList.remove(c); });
+      (on ? ON : OFF).forEach(function (c) { b.classList.add(c); });
+      var svg = b.querySelector("svg"); if (svg) svg.setAttribute("fill", on ? "currentColor" : "none");
+      b.title = title;
+    }).catch(function (e) {
+      b.title = "Could not save: " + (e && e.message ? e.message : e);
+    }).then(function () { delete b.dataset.busy; });
+  });
+})();
+</script>

@@ -16,6 +16,7 @@
   <button type="button" data-tab="logos" class="di-tab px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Ticker Logos</button>
   <button type="button" data-tab="macro" class="di-tab px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Macro Series</button>
   <button type="button" data-tab="disc" class="di-tab px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Discussions</button>
+  <button type="button" data-tab="calal" class="di-tab px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Calendar alerts</button>
 </div>
 
 {# ======================== Discussions (v4.275, DISCUSSIONS_DESIGN.md §4) ========================
@@ -25,6 +26,15 @@
 <h2 class="text-base font-semibold text-slate-100 mb-1">Discussions sync</h2>
 <p class="text-xs text-slate-500 mb-3">Reads the members' contributions in the Discord threads and Telegram topics back into TradeHunter (<a href="/discussions" class="text-emerald-300 hover:underline">Discussions</a>).</p>
 <div id="dscHealthBox"><p class="text-xs text-slate-500 py-4"><span class="inline-block animate-pulse">Reading the sync state&hellip;</span></p></div>
+</div>
+
+{# ======================== Calendar alerts (v4.304, CALENDAR_ALERTS_DESIGN.md §7) ========================
+   The daily digest worker inside the web app: on/off, the send time, the next run, the last sends, the members
+   linked. Fetched when the tab opens, then every 30 s while it stays open (GET /admin/cal-alerts/health). #}
+<div data-panel="calal" class="hidden">
+<h2 class="text-base font-semibold text-slate-100 mb-1">Calendar alerts</h2>
+<p class="text-xs text-slate-500 mb-3">The day's releases and earnings, once a day, into the Telegram topics / Discord channels and to each member's linked chat (set up in <a href="/admin/integrations#cal-alerts" class="text-emerald-300 hover:underline">Settings → Integration</a>).</p>
+<div id="calHealthBox"><p class="text-xs text-slate-500 py-4"><span class="inline-block animate-pulse">Reading the alerts state&hellip;</span></p></div>
 </div>
 
 {# ======================== MATP Tickers (the deduplicated MATP queue) ========================
@@ -471,6 +481,7 @@
       if (name === 'logos') loadLogos();
       if (name === 'macro') loadMacro();
       if (name === 'disc') loadDisc();
+      if (name === 'calal') loadCalAlerts();
       try { history.replaceState(null, '', '#' + name); } catch (e) {}
     }
     // Fetch the MATP-queue panel with an explicit failure path. Plain fetch (not
@@ -614,6 +625,26 @@
           dscTimer = setTimeout(function () {
             if (activate._current === 'disc' && !document.hidden) loadDisc();
             else dscTimer = null;
+          }, 30000);
+        });
+    };
+    // v4.304: the calendar alerts card - fetched on open, then every 30 s while this tab is the one shown
+    var calTimer = null;
+    window.loadCalAlerts = function loadCalAlerts() {
+      var box = document.getElementById('calHealthBox');
+      if (!box) return;
+      if (calTimer) { clearTimeout(calTimer); calTimer = null; }
+      fetch('/admin/cal-alerts/health', { headers: { 'HX-Request': 'true' } })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+        .then(function (html) { box.innerHTML = html; })
+        .catch(function (err) {
+          box.innerHTML = '<div class="rounded-lg border border-rose-500/40 bg-rose-500/5 px-4 py-3 text-xs text-rose-200">' +
+            '<b>Could not read the calendar alerts state.</b> ' + String(err.message || err) + '</div>';
+        })
+        .finally(function () {
+          calTimer = setTimeout(function () {
+            if (activate._current === 'calal' && !document.hidden) loadCalAlerts();
+            else calTimer = null;
           }, 30000);
         });
     };

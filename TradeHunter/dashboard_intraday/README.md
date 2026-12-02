@@ -33,6 +33,13 @@ web, Windows launchers, Desktop-shortcut installer).
 
 ## Changelog
 
+### 2026-12-02 - tray_status.py: a "Calendar alerts:" line (dashboard_tst v4.304)
+The web app's calendar-alerts worker (CALENDAR_ALERTS_DESIGN.md) writes `dashboard_tst/state/cal_alerts.json`;
+`get_cal_alerts_status()` reads it into a line like "Calendar alerts: on · next 20:00 MYT · last 2026-12-02 sent
+2 / err 0" - grey when absent or off, green when on with no error, amber on an error or a stopped worker - in the
+detail window under the Discussions line and in the icon tooltip (Cal OK / Cal err / Cal off / Cal -). Per the
+tray-sync rule. Restart `IntradayBot-Tray` after the pull.
+
 ### 2026-11-30 — `tray_status.py`: an "Interpolated history" line for the dashboard_tst TST-CM-History lane (tray-sync rule)
 
 dashboard_tst v4.281 added the Hermes lane `TST-CM-History` (`dashboard_tst/deploy/cm_history_worker.py`), which keeps

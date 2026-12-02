@@ -551,11 +551,44 @@ def _apply_edit(db: Session, msg: dict) -> bool:
     return True
 
 
+def _link_member(db: Session, code: str, chat: dict, frm: dict) -> bool:
+    """v4.304: a private message carrying a My-profile code links that chat to the member (calendar alerts).
+    Soft-fails: the poller must never die here."""
+    chat_id = str(chat.get("id"))
+    try:
+        from . import member_links
+        uid = member_links.take_code(code)
+        user = db.get(User, uid) if uid else None
+        if user is None:
+            telegram.send("That code is unknown or expired - open My profile in TradeHunter and press "
+                          "Link Telegram again.", chat_id=chat_id)
+            return False
+        name = ("@" + frm["username"]) if frm.get("username") else (frm.get("first_name") or chat_id)
+        chans = member_links.read(user)["channels"]
+        if "telegram" not in chans:
+            chans = chans + ["telegram"]
+        member_links.write(db, user, telegram_chat_id=chat_id, telegram_name=name, channels=chans)
+        who = user.display_name or user.email or "a member"
+        try:
+            telegram.send("Linked to TradeHunter as %s. Your calendar alerts will come here." % _html.escape(str(who)),
+                          chat_id=chat_id)
+        except Exception:  # noqa: BLE001
+            pass
+        return True
+    except Exception:  # noqa: BLE001
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        return False
+
+
 def route_telegram_update(db: Session, upd: dict) -> dict:
     """One update from ``getUpdates``. Returns ``{"stored": bool, "chat": {...} | None, "start": bool}`` -
     ``chat`` is any group the bot saw (for the Integration card's "groups the bot has seen"), ``start`` a
-    ``/start`` in a private chat that was answered with the chat id (the link-up handshake's first half)."""
-    out = {"stored": False, "chat": None, "start": False, "edited": False}
+    ``/start`` in a private chat that was answered with the chat id (the link-up handshake's first half),
+    ``linked`` a six-digit code from My profile that linked a member's private chat (v4.304)."""
+    out = {"stored": False, "chat": None, "start": False, "edited": False, "linked": False}
     edited = upd.get("edited_message")
     if edited and not upd.get("message"):               # v4.288: a message edited in Telegram
         out["edited"] = _apply_edit(db, edited)
@@ -579,6 +612,9 @@ def route_telegram_update(db: Session, upd: dict) -> dict:
             out["start"] = True
         except Exception:  # noqa: BLE001
             pass
+        return out
+    if chat.get("type") == "private" and text.strip().isdigit() and len(text.strip()) == 6:
+        out["linked"] = _link_member(db, text.strip(), chat, frm)   # v4.304: the code from My profile
         return out
     thread_id = msg.get("message_thread_id")
     if not thread_id or frm.get("is_bot"):

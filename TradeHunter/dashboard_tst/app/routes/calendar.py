@@ -10,6 +10,10 @@ month view already answers the question they answered, and the day panel gives
 the full release/reporter detail the tabs used to. Their filters survive as the
 month view's controls (importance, market cap, "mine only", countries).
 
+v4.304: a bell on every release and earnings row of the day panel subscribes the member to it for the
+daily Telegram / Discord digest (``POST /calendar/subscribe``, ``services/cal_subs.py``), and a "Subscribed"
+control (``subs=1``) narrows the grid and the panel to what they ticked. CALENDAR_ALERTS_DESIGN.md §6.
+
 Every control is a plain HTMX button that re-requests the panel — no client
 state, so a reload or a shared URL always reproduces what you were looking at.
 
@@ -25,8 +29,8 @@ import datetime as _dt
 from pathlib import Path
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import APIRouter, Body, Depends, Form, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
@@ -34,6 +38,7 @@ from ..db import get_db
 from ..models import User
 from ..security import require_user
 from ..services import cal_events as ce
+from ..services import cal_subs
 from ..services import calendars as cal
 
 router = APIRouter(prefix="/calendar", tags=["calendar"])
@@ -112,12 +117,13 @@ def month_page(
     imp: str = "med",
     cap: str = "all",
     mine: int = 0,
+    subs: int = 0,
     user: User = Depends(require_user),
 ):
     """The month view: ONE wall calendar carrying both feeds, colour-coded, with a
     detail panel for the selected day (today by default)."""
     q = {"day": _day(day).isoformat(), "sel": (sel or ""), "countries": countries,
-         "imp": imp, "cap": cap, "mine": int(bool(mine))}
+         "imp": imp, "cap": cap, "mine": int(bool(mine)), "subs": int(bool(subs))}
     return templates.TemplateResponse(
         request, "calendar.html",
         {"user": user, "panel_url": f"/calendar/month/panel?{urlencode(q)}"},
@@ -165,6 +171,34 @@ def _my_symbols(db: Session, user: User) -> set:
         return set()
 
 
+def _title_key(title) -> str:
+    """A release title the way ``cal_subs`` stores it (single spaces)."""
+    return " ".join(str(title or "").split())
+
+
+def _subs_for(db: Session, user: User) -> tuple[set, set]:
+    """(subscribed release titles, subscribed tickers) - empty on any failure, never a broken page."""
+    try:
+        return cal_subs.keys(db, user, "econ"), cal_subs.keys(db, user, "earn")
+    except Exception:  # noqa: BLE001
+        return set(), set()
+
+
+def _alerts_note(user: User) -> str:
+    """One sentence under the day panel: where the member's subscriptions are sent."""
+    try:
+        from ..services import member_links
+
+        chans = member_links.read(user).get("channels") or []
+    except Exception:  # noqa: BLE001
+        chans = []
+    if chans:
+        names = " / ".join(c.capitalize() for c in chans)
+        return (f"Your subscribed releases and tickers are sent to you daily ({names}) - "
+                "the send time is set under Settings → Integration.")
+    return "Link Telegram or Discord on your profile (My profile) to receive your subscribed releases and tickers daily."
+
+
 @router.get("/month/panel", response_class=HTMLResponse)
 def month_panel(
     request: Request,
@@ -174,6 +208,7 @@ def month_panel(
     imp: str = "med",
     cap: str = "all",
     mine: int = 0,
+    subs: int = 0,
     user: User = Depends(require_user),
     db: Session = Depends(get_db),
 ):
@@ -187,6 +222,7 @@ def month_panel(
     imp = imp if imp in _IMP_MIN else "med"
     cap = cap if cap in _CAP_MIN else "all"
     mine = int(bool(mine))
+    subs = int(bool(subs))
     picked = [c.strip().upper() for c in (countries or "").split(",") if c.strip()] or ["US"]
     start, end = _month_bounds(anchor)
     today = cal.today_et()
@@ -207,12 +243,21 @@ def month_panel(
     weekdays = [d for d in weekdays if d.weekday() < 5]
     earn, earn_failed = _earn_for(weekdays, _CAP_MIN[cap], mine, my_syms)
 
+    # v4.304: the member's bells, loaded ONCE for the grid and the day panel. The user: "the user when in the
+    # calendar page can have an access to tick which event it want it to be sent (what subsribed)".
+    subs_econ, subs_earn = _subs_for(db, user)
+    if subs:                                                  # "Subscribed": only what the member ticked
+        econ = {d: [e for e in rows if _title_key(e.get("title")) in subs_econ] for d, rows in econ.items()}
+        earn = {d: [r for r in rows if (r.get("symbol") or "").upper() in subs_earn] for d, rows in earn.items()}
+        econ = {d: rows for d, rows in econ.items() if rows}
+        earn = {d: rows for d, rows in earn.items() if rows}
+
     by_date = {d: {"econ": econ.get(d, []), "earn": earn.get(d, [])}
                for d in {*econ, *earn}}
     counts = {d: len(v["econ"]) + len(v["earn"]) for d, v in by_date.items()}
 
     params = {"day": anchor.isoformat(), "sel": sel_d.isoformat(),
-              "countries": ",".join(picked), "imp": imp, "cap": cap, "mine": mine}
+              "countries": ",".join(picked), "imp": imp, "cap": cap, "mine": mine, "subs": subs}
     _url = _urls("/calendar/month/panel", params)["url"]
     ctx = {
         # clicking any day SELECTS it (the detail panel follows); it does not
@@ -225,6 +270,9 @@ def month_panel(
         "failed": econ_failed and earn_failed,
         "econ_failed": econ_failed, "earn_failed": earn_failed,
         "picked": picked, "imp": imp, "cap": cap, "mine": mine,
+        # v4.304: the bells + the "Subscribed" filter + where the daily digest goes
+        "subs": subs, "subs_econ": subs_econ, "subs_earn": subs_earn,
+        "alerts_note": _alerts_note(user),
         "countries_all": cal.COUNTRIES,
         "importance_filters": IMPORTANCE_FILTERS, "cap_filters": CAP_FILTERS,
         "my_syms": my_syms,
@@ -240,6 +288,26 @@ def month_panel(
         **_urls("/calendar/month/panel", params),
     }
     return templates.TemplateResponse(request, "_cal_month.html", ctx)
+
+
+# ───────────── v4.304: the bells - subscribe to a release / a ticker for the daily digest ─────────────
+@router.post("/subscribe")
+def subscribe(
+    payload: dict = Body(...),
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    """Tick / untick one release (``kind`` = econ, ``key`` = its title) or one ticker (``kind`` = earn).
+    JSON in, JSON out: ``{ok, on, counts}``; 400 on a bad kind or key. CALENDAR_ALERTS_DESIGN.md §6."""
+    payload = payload if isinstance(payload, dict) else {}
+    kind = str(payload.get("kind") or "")
+    raw_on = payload.get("on")
+    on = raw_on.strip().lower() not in ("", "0", "false", "off", "no") if isinstance(raw_on, str) else bool(raw_on)
+    try:
+        state = cal_subs.toggle(db, user, kind, payload.get("key"), on)
+    except ValueError:
+        return JSONResponse({"ok": False, "error": "Unknown kind or empty key."}, status_code=400)
+    return {"ok": True, "on": state, "counts": cal_subs.counts(db, user)}
 
 
 # ───────────── v4.263: which economic releases a member's calendar shows ─────────────

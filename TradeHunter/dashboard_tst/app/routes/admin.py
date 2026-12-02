@@ -17,6 +17,7 @@ from __future__ import annotations
 import datetime as _dt
 import html as html_mod
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
@@ -27,7 +28,7 @@ from ..config import settings
 from ..db import get_db
 from ..menus import ALL_KEYS, MENUS, allowed_keys
 from ..models import APPROVED, DISABLED, PENDING, ROLE_MEMBER, ROLES, User
-from ..security import hash_password, require_admin
+from ..security import hash_password, require_admin, require_moderator
 from ..services import discord
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -139,6 +140,7 @@ def integrations_page(
     request: Request,
     saved: str = "",
     error: str = "",
+    calsent: str = "",
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
@@ -164,6 +166,9 @@ def integrations_page(
             "discord_configured": discord.configured(),
             "discord_bot_configured": discord.bot_configured(),
             "telegram_configured": telegram.configured(),
+            # v4.304: the Calendar alerts card (CALENDAR_ALERTS_DESIGN.md §7)
+            "cal": _cal_card(db),
+            "calsent": calsent,
             "saved": saved,
             "error": error,
         },
@@ -181,6 +186,12 @@ def integrations_save(
     telegram_chat_id: str = Form(""),
     telegram_group_id: str = Form(""),
     discussions_relay: str = Form(""),
+    cal_alerts_on: str = Form(""),
+    cal_alerts_time: str = Form(""),
+    cal_alerts_tg_macro_topic: str = Form(""),
+    cal_alerts_tg_earn_topic: str = Form(""),
+    cal_alerts_dc_macro_channel: str = Form(""),
+    cal_alerts_dc_earn_channel: str = Form(""),
     clear: list[str] = Form([]),
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
@@ -194,15 +205,37 @@ def integrations_save(
     form = {"discord_webhook_url": discord_webhook_url, "discord_bot_token": discord_bot_token,
             "discord_channel_id": discord_channel_id, "discord_guild_id": discord_guild_id,
             "telegram_bot_token": telegram_bot_token, "telegram_chat_id": telegram_chat_id,
-            "telegram_group_id": telegram_group_id, "discussions_relay": discussions_relay}
+            "telegram_group_id": telegram_group_id, "discussions_relay": discussions_relay,
+            # v4.304: the Calendar alerts card ("the admin can select the time when it gets the events sent")
+            "cal_alerts_on": "1" if cal_alerts_on else "", "cal_alerts_time": cal_alerts_time,
+            "cal_alerts_tg_macro_topic": cal_alerts_tg_macro_topic, "cal_alerts_tg_earn_topic": cal_alerts_tg_earn_topic,
+            "cal_alerts_dc_macro_channel": cal_alerts_dc_macro_channel,
+            "cal_alerts_dc_earn_channel": cal_alerts_dc_earn_channel}
+    bad_time = ""
+    t = (cal_alerts_time or "").strip()
+    if t:
+        from ..services import cal_alerts
+
+        if len(t) == 4 and t[1] == ":":
+            t = "0" + t                    # 8:30 -> 08:30
+        if cal_alerts.parse_time(t):
+            form["cal_alerts_time"] = t
+        else:
+            bad_time = t
     for key, (_label, _env, secret) in app_settings.KEYS.items():
         v = (form.get(key) or "").strip()
         if key in (clear or []):
             values[key] = ""
         elif v or not secret:
             values[key] = v
+    if bad_time:
+        values.pop("cal_alerts_time", None)        # keep the saved time; say why
     changed = app_settings.set_many(db, admin, values)
-    return RedirectResponse(url="/admin/integrations?saved=" + str(len(changed)), status_code=303)
+    url = "/admin/integrations?saved=" + str(len(changed))
+    if bad_time:
+        url += "&error=" + quote("The calendar alerts time must be HH:MM (24-hour, MYT), e.g. 20:00 - got "
+                                 + bad_time[:20] + "; the time was not changed.")
+    return RedirectResponse(url=url, status_code=303)
 
 
 @router.post("/integrations/test/telegram", response_class=HTMLResponse)
@@ -265,6 +298,142 @@ def discord_test(admin: User = Depends(require_admin)):
     elif "Connect" in why or "SSL" in why or "certificate" in why or "timed out" in why.lower():
         hint = " - the server could not reach discord.com (DNS, firewall, proxy or TLS on Hermes)"
     return HTMLResponse('<span class="text-rose-300">Webhook POST failed: ' + why + hint + '</span>')
+
+
+# ─────────────────────────── v4.304: Calendar alerts (CALENDAR_ALERTS_DESIGN.md §7) ───────────────────────────
+
+def _cal_members(db: Session) -> list[dict]:
+    """The members with a chat linked or a subscription: name, channels, subscription counts."""
+    from ..models import CalSubscription
+    from ..services import member_links
+
+    counts: dict[int, dict[str, int]] = {}
+    try:
+        for uid, kind in db.query(CalSubscription.user_id, CalSubscription.kind):
+            c = counts.setdefault(uid, {"econ": 0, "earn": 0})
+            c[kind] = c.get(kind, 0) + 1
+    except Exception:  # noqa: BLE001
+        db.rollback()
+    out = []
+    for u in db.query(User).filter(User.status == APPROVED).order_by(User.id):
+        a = member_links.read(u)
+        c = counts.get(u.id, {"econ": 0, "earn": 0})
+        linked = [ch for ch in ("telegram", "discord")
+                  if (a["telegram_chat_id"] if ch == "telegram" else a["discord_user_id"])]
+        if not (linked or c["econ"] or c["earn"]):
+            continue
+        out.append({"name": u.display_name or u.email, "linked": linked,
+                    "channels": [ch for ch in a["channels"] if member_links.wants(u, ch)],
+                    "econ": c["econ"], "earn": c["earn"]})
+    return out
+
+
+def _cal_card(db: Session) -> dict:
+    """The Integration card's view: the six settings, the worker's state, the linked members."""
+    from ..services import app_settings, cal_alerts
+
+    try:
+        st = cal_alerts.status() or {}
+    except Exception:  # noqa: BLE001
+        st = {"absent": True}
+    get = app_settings.get
+    lr = st.get("last_result")
+    return {"on": cal_alerts.is_on(), "time": cal_alerts.send_time(),
+            "tg_macro": get("cal_alerts_tg_macro_topic") or "", "tg_earn": get("cal_alerts_tg_earn_topic") or "",
+            "dc_macro": get("cal_alerts_dc_macro_channel") or "", "dc_earn": get("cal_alerts_dc_earn_channel") or "",
+            "state": st, "last_run": _ts_words(st.get("last_run")), "next_due": _ts_words(st.get("next_due")),
+            "last": cal_alerts.summary_words({**lr, "ran": True}) if lr else None,
+            "members": _cal_members(db)}
+
+
+@router.post("/cal-alerts/send-now")
+def cal_alerts_send_now(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """The card's Send now: today's digests at once, ignoring the clock and what was already sent."""
+    from ..services import cal_alerts
+
+    try:
+        words = cal_alerts.summary_words(cal_alerts.send_now(db))
+    except Exception as exc:  # noqa: BLE001
+        words = f"Send now failed: {type(exc).__name__}: {exc}"
+    return RedirectResponse(url="/admin/integrations?calsent=" + quote(words[:400]), status_code=303)
+
+
+def _ts_words(iso: str | None) -> str:
+    """``2026-12-02 20:00 MYT`` from a UTC or MYT ISO stamp; ``-`` for none."""
+    if not iso:
+        return "-"
+    try:
+        d = _dt.datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+        if d.tzinfo is None:
+            d = d.replace(tzinfo=_dt.timezone.utc)
+        return d.astimezone(_dt.timezone(_dt.timedelta(hours=8))).strftime("%Y-%m-%d %H:%M MYT")
+    except ValueError:
+        return str(iso)
+
+
+@router.get("/cal-alerts/health", response_class=HTMLResponse)
+def cal_alerts_health(user: User = Depends(require_moderator), db: Session = Depends(get_db)):
+    """The Data Ingest card: the worker's state, the last 10 sends, the linked members (HTML fragment)."""
+    from ..models import CalAlertSend
+    from ..services import cal_alerts
+
+    e = html_mod.escape
+    st = cal_alerts.status() or {}
+    on = cal_alerts.is_on()
+    if st.get("off"):
+        head, tone = "Worker switched off on this server (TST_CAL_ALERTS=0).", "text-slate-400"
+    elif not on:
+        head, tone = "Off - switch it on in Settings → Integration → Calendar alerts.", "text-slate-400"
+    elif st.get("absent"):
+        head, tone = "On - no worker state yet (it starts with the web app).", "text-slate-400"
+    elif st.get("last_error"):
+        head, tone = "On - the last run had an error: " + str(st.get("last_error")), "text-amber-300"
+    else:
+        head, tone = "On.", "text-emerald-300"
+    lr = st.get("last_result") or {}
+    parts = ['<div class="rounded-lg border border-slate-800 bg-slate-900/40 px-4 py-3 text-xs space-y-1">',
+             f'<p class="{tone} font-medium">{e(head)}</p>',
+             f'<p class="text-slate-400">Send time <b class="text-slate-200">{e(cal_alerts.send_time())} MYT</b>'
+             f' · next {e(_ts_words(st.get("next_due")))} · last run {e(_ts_words(st.get("last_run")))}'
+             + (f' · {e(cal_alerts.summary_words({**lr, "ran": True}))}' if lr else "") + '</p>',
+             f'<p class="text-slate-500">Worker {"running" if st.get("running") else "not running"}'
+             f' · last check {e(_ts_words(st.get("checked_at")))}</p></div>']
+    try:
+        rows = db.query(CalAlertSend).order_by(CalAlertSend.id.desc()).limit(10).all()
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        rows = []
+    ids = {r.user_id for r in rows if r.user_id}
+    names = {u.id: (u.display_name or u.email) for u in db.query(User).filter(User.id.in_(ids))} if ids else {}
+    parts.append('<h3 class="mt-4 mb-1 text-sm font-semibold text-slate-200">Last sends</h3>')
+    if rows:
+        parts.append('<table class="w-full text-xs"><thead><tr class="text-left text-slate-500">'
+                     '<th class="py-1 pr-3">Day</th><th class="pr-3">Digest</th><th class="pr-3">Channel</th>'
+                     '<th class="pr-3">Status</th><th class="pr-3">At</th><th>Note</th></tr></thead><tbody>')
+        for r in rows:
+            who = "shared" if not r.user_id else names.get(r.user_id, f"member {r.user_id}")
+            col = {"sent": "text-emerald-300", "error": "text-rose-300"}.get(r.status, "text-slate-400")
+            at = _ts_words(r.sent_at.isoformat() if r.sent_at else None)
+            parts.append(f'<tr class="border-t border-slate-800"><td class="py-1 pr-3">{e(r.day)}</td>'
+                         f'<td class="pr-3">{e(r.scope)} · {e(who)}</td><td class="pr-3">{e(r.channel)}</td>'
+                         f'<td class="pr-3 {col}">{e(r.status)}</td><td class="pr-3">{e(at)}</td>'
+                         f'<td class="text-slate-500">{e(r.error or "")}</td></tr>')
+        parts.append('</tbody></table>')
+    else:
+        parts.append('<p class="text-xs text-slate-500">Nothing sent yet.</p>')
+    members = _cal_members(db)
+    parts.append('<h3 class="mt-4 mb-1 text-sm font-semibold text-slate-200">Members</h3>')
+    if members:
+        parts.append('<ul class="text-xs space-y-0.5">')
+        for m in members:
+            parts.append(f'<li><b class="text-slate-200">{e(m["name"])}</b> · alerts to '
+                         f'{e(", ".join(m["channels"]) or "nowhere")} · linked {e(", ".join(m["linked"]) or "-")}'
+                         f' · {m["econ"]} release{"s" if m["econ"] != 1 else ""},'
+                         f' {m["earn"]} ticker{"s" if m["earn"] != 1 else ""}</li>')
+        parts.append('</ul>')
+    else:
+        parts.append('<p class="text-xs text-slate-500">No member has linked a chat or subscribed yet.</p>')
+    return HTMLResponse("".join(parts))
 
 
 def _get(db: Session, uid: int) -> User | None:

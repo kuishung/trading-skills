@@ -227,6 +227,36 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-02 - v4.304: Calendar alerts - the day's releases and earnings into Telegram and Discord (CALENDAR_ALERTS_DESIGN.md)
+
+The user: *"in telegram or discord i want to add channel to inform me about the calendar event like FOMC meeting or
+earnings. The earning i want it to inform only my selected tickers."* Decided in discussion: **two topics in the
+group** (Macro Events, Earnings - the admin creates them, *"all events stays within the same topic not opening new
+topic each event"*), **each member's own alerts privately** after linking Telegram or Discord on **their profile
+page**, **subscriptions ticked on the Calendar page**, **one daily digest at a time the admin picks**.
+
+- **Data** (migration `d9e0f1a2b3c4`): `cal_subscriptions` (member, kind econ | earn, key = the release title | the
+  ticker) and `cal_alert_sends` (one row per digest that went out, keyed by day / scope / channel / member - a
+  restart never repeats a day). The member's links and channel choice live in `User.prefs["alerts"]`
+  (`services/member_links.py`). Six admin settings: `cal_alerts_on`, `cal_alerts_time` (HH:MM MYT), the two
+  Telegram topic ids, the two Discord channel ids.
+- **Calendar page** (`services/cal_subs.py`, `routes/calendar.py`, `_cal_daydetail.html`, `_cal_controls.html`): a
+  bell on every release and every earnings row of the day panel (`POST /calendar/subscribe`), a "Subscribed" filter
+  (`subs=1`), and a note saying where the alerts go.
+- **My profile** (`/me`, `routes/me.py`, `me.html`, the user menu): "Link Telegram" shows a six-digit code the member
+  sends to the bot in a private chat (the discussions poller matches it - `discussions.route_telegram_update` -
+  and stores the chat id); the Discord user id pasted in; "Send me a test" for each; the Telegram / Discord choice.
+- **The worker** (`services/cal_alerts.py`, started with the others in `main.py`; `TST_CAL_ALERTS=0` switches it
+  off): every 30 s, at the admin's time, the shared Macro Events digest (the Macro Insights releases, ET and MYT
+  times, forecast and prior) and the shared Earnings digest (the union of the members' subscribed tickers) to the
+  topics and channels, then each member's private digest of their own releases and tickers to the channels they
+  linked. `discord.post_channel_message` / `discord.send_dm` are new.
+- **Visibility**: Settings → Integration "Calendar alerts" card (on/off, time, the four ids, last run, Send now),
+  a Data Ingest card (`/admin/cal-alerts/health`), a "Calendar alerts:" line on the Hermes tray (state file
+  `state/cal_alerts.json`). After a pull: restart `IntradayBot-Tray` for the tray line.
+- Not built (design §8): reminders before an event, the actual figure after a print, per-member Discord by code.
+- Tests: `test_cal_subs`, `test_me`, `test_cal_alerts`; conftest HEAD → `d9e0f1a2b3c4`.
+
 ### 2026-12-01 - v4.303: Discussions - responsive, "just like normal chat page"
 
 The user: *"the discussion page when a button is click, it seems slow and have to wait, can you make it

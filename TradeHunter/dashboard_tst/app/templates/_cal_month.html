@@ -32,6 +32,7 @@
     {% for key, label, _floor in cap_filters %}{{ C.pill(url(cap=key), label, cap == key,
       "Earnings: companies " ~ label) }}{% endfor %}
     {{ C.pill(url(mine=(0 if mine else 1)), "&#9733;" | safe, mine, "Earnings: only tickers on My Watchlist") }}
+    {{ C.subscribed(url, subs) }}
   </div>
   {# countries — each pill toggles itself in/out #}
   <div class="flex items-center gap-1 flex-wrap">

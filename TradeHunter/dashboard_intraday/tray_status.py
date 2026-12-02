@@ -1664,6 +1664,61 @@ def get_discussions_status(path=None, now=None) -> dict:
     else:
         out.update(level="ok", color="green", state="ok", tip="Disc OK", line=line)
     return out
+# The calendar alerts (dashboard_tst/app/services/cal_alerts.py, v4.304): the web app sends one daily digest of
+# the day's releases and earnings into Telegram / Discord and writes its state here - tray-sync rule.
+CAL_ALERTS_STATE_PATH = SKILL_DIR / "dashboard_tst" / "state" / "cal_alerts.json"
+
+
+def get_cal_alerts_status(path=None, now=None) -> dict:
+    """The calendar alerts worker from its state file. Line: ``Calendar alerts: on · next 20:00 MYT · last
+    2026-12-02 sent 2 / err 0``; ``tip``: ``Cal OK`` / ``Cal err`` / ``Cal off`` / ``Cal -``. Green = on and the
+    last run had no error; amber = an error (or on but the worker stopped); grey = no file / off. File reads only."""
+    from datetime import timedelta
+    p = Path(path) if path is not None else CAL_ALERTS_STATE_PATH
+    out = {"level": "absent", "color": "grey", "state": "absent", "line": "Calendar alerts: no worker on this PC (no state file)", "tip": "Cal -"}
+    if not p.exists():
+        return out
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(d, dict):
+            raise ValueError("not a JSON object")
+    except Exception as exc:
+        out.update(level="warn", color="amber", state="error", tip="Cal ?", line=f"Calendar alerts: state file unreadable ({exc})"[:160])
+        return out
+    if d.get("off"):
+        out.update(state="off", tip="Cal off", line="Calendar alerts: worker switched off (TST_CAL_ALERTS=0)")
+        return out
+    parts = ["on" if d.get("on") else "off"]
+    nd = d.get("next_due")
+    if d.get("on") and nd:
+        try:
+            nxt = datetime.fromisoformat(str(nd).replace("Z", "+00:00"))
+            if nxt.tzinfo is None:
+                nxt = nxt.replace(tzinfo=timezone.utc)
+            nxt = nxt.astimezone(timezone(timedelta(hours=8)))
+            today = (now or datetime.now(timezone.utc)).astimezone(timezone(timedelta(hours=8))).date()
+            parts.append("next " + (f"{nxt:%H:%M} MYT" if nxt.date() <= today else f"{nxt:%a %H:%M} MYT"))
+        except ValueError:
+            parts.append(f"next {nd}")
+    lr = d.get("last_result") or {}
+    errs = int(lr.get("errors") or 0)
+    if lr:
+        parts.append(f"last {lr.get('day') or '?'} sent {int(lr.get('sent') or 0)} / err {errs}")
+    err = d.get("last_error")
+    if err:
+        parts.append(f"error: {err}"[:80])
+    line = "Calendar alerts: " + " · ".join(parts)
+    if not d.get("on"):
+        out.update(state="off", tip="Cal off", line=line)
+    elif not d.get("running"):
+        out.update(level="warn", color="amber", state="stopped", tip="Cal stop", line=line + " · worker not running")
+    elif errs or err:
+        out.update(level="warn", color="amber", state="error", tip="Cal err", line=line)
+    else:
+        out.update(level="ok", color="green", state="ok", tip="Cal OK", line=line)
+    return out
+
+
 MACRO_REFRESH_STALE_SEC = 36 * 3600   # a daily run older than 36 h -> amber
 
 
@@ -2128,6 +2183,13 @@ def _build_progress_window(root):
         bg='#1a1a1a', fg='#888888', wraplength=430, justify='center',
     )
     disc_lbl.pack(pady=(0, 4))
+    # Calendar alerts (dashboard_tst web app, v4.304) - tray-sync rule.
+    cal_var = tk.StringVar(value='Calendar alerts: -')
+    cal_lbl = tk.Label(
+        win, textvariable=cal_var, font=('Segoe UI', 10),
+        bg='#1a1a1a', fg='#888888', wraplength=430, justify='center',
+    )
+    cal_lbl.pack(pady=(0, 4))
 
     # ── DEEP CHECK section ─────────────────────────────────────────────────
     tk.Label(win, text='DEEP CHECK', font=('Segoe UI', 8, 'bold'),
@@ -2599,6 +2661,16 @@ def _build_progress_window(root):
                 disc_var.set("Discussions: ?")
                 disc_lbl.configure(fg='#888888')
 
+            # Calendar alerts (green / amber / grey)
+            try:
+                cs = get_cal_alerts_status()
+                cal_var.set(cs.get('line') or "Calendar alerts: ?")
+                cal_lbl.configure(fg={'green': '#5fd97a', 'amber': '#facc15'}.get(
+                    cs.get('color'), '#888888'))
+            except Exception:
+                cal_var.set("Calendar alerts: ?")
+                cal_lbl.configure(fg='#888888')
+
             # "Completed through" date (ingest currency)
             try:
                 ct = get_completed_through()
@@ -2885,12 +2957,16 @@ def _update_loop(icon: "pystray.Icon"):
                     disc_str = get_discussions_status().get("tip") or "Disc ?"
                 except Exception:
                     disc_str = "Disc ?"
+                try:
+                    cal_str = get_cal_alerts_status().get("tip") or "Cal ?"
+                except Exception:
+                    cal_str = "Cal ?"
                 # Windows tray tooltips cap at 128 chars; put the critical
                 # signals (state, deep-check, gateway, options collector,
                 # options screener, option calculator, through) FIRST so they
                 # survive, and let the verbose status tooltip trail + be trimmed.
                 icon.title = _clamp_title(
-                    f"Ingest: {new_state} | {dc_str} | {gw_str} | {opt_str} | {scr_str} | {calc_str} | {cmh_str} | {macro_str} | {disc_str} | {through_str} — {status['tooltip']}"
+                    f"Ingest: {new_state} | {dc_str} | {gw_str} | {opt_str} | {scr_str} | {calc_str} | {cmh_str} | {macro_str} | {disc_str} | {cal_str} | {through_str} — {status['tooltip']}"
                 )
                 if new_state != current_state:
                     current_state = new_state

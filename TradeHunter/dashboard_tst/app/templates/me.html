@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}My profile &middot; TradeHunter{% endblock %}
+{% block content %}
+{# v4.304 - My profile: where the member's own calendar alerts go (CALENDAR_ALERTS_DESIGN.md §5) #}
+<h1 class="text-2xl font-semibold mb-1">My profile</h1>
+<p class="text-slate-400 mb-6 text-sm">
+  {{ user.display_name or user.email }} &middot; {{ user.email }} &middot; {{ user.role_label }}
+</p>
+
+{% if ok %}<div class="mb-4 rounded-lg border border-emerald-700/60 bg-emerald-900/20 px-3 py-2 text-sm text-emerald-300">{{ ok }}</div>{% endif %}
+{% if err %}<div class="mb-4 rounded-lg border border-rose-700/60 bg-rose-900/20 px-3 py-2 text-sm text-rose-300">{{ err }}</div>{% endif %}
+
+<h2 class="text-lg font-semibold mb-3">Calendar alerts</h2>
+<div class="grid gap-4 md:grid-cols-2">
+
+  {# Telegram #}
+  <section class="rounded-lg border border-slate-800 p-4">
+    <h3 class="font-medium mb-2">Telegram</h3>
+    {% if links.telegram_chat_id %}
+      <p class="text-sm text-slate-300 mb-3">Linked to <span class="text-orange-300">{{ links.telegram_name or links.telegram_chat_id }}</span></p>
+      <div class="flex gap-2">
+        <form method="post" action="/me/telegram/test"><button class="rounded bg-slate-700 hover:bg-slate-600 px-3 py-1.5 text-sm">Send me a test</button></form>
+        <form method="post" action="/me/telegram/unlink"><button class="rounded border border-slate-700 hover:border-rose-500 hover:text-rose-300 px-3 py-1.5 text-sm">Unlink</button></form>
+      </div>
+    {% elif code %}
+      <div id="tg-code" class="text-4xl font-semibold tracking-widest tabular-nums text-orange-300 mb-2">{{ code }}</div>
+      <p class="text-sm text-slate-300 mb-1">
+        Bot:
+        {% if bot %}<a href="https://t.me/{{ bot }}" target="_blank" rel="noopener" class="text-orange-300 hover:underline">@{{ bot }}</a>
+        {% else %}the bot{% endif %}
+      </p>
+      <p class="text-sm text-slate-400 mb-3">Send this code to the bot in a private chat within 10 minutes; this page updates when the link is made.</p>
+      <form method="post" action="/me/telegram/code"><button class="rounded border border-slate-700 hover:border-orange-400 px-3 py-1.5 text-sm">New code</button></form>
+      <script>
+        (function () {
+          var t = setInterval(function () {
+            fetch("/me/link-status", {credentials: "same-origin"}).then(function (r) { return r.json(); })
+              .then(function (j) { if (j && j.linked) { clearInterval(t); location.href = "/me?ok=" + encodeURIComponent("Telegram linked."); } })
+              .catch(function () {});
+          }, 4000);
+        })();
+      </script>
+    {% else %}
+      <p class="text-sm text-slate-400 mb-3">Get your alerts in a private chat with the TradeHunter bot.</p>
+      {% if not tg_ready %}<p class="text-xs text-amber-300 mb-2">The Telegram bot is not set up yet - ask an admin.</p>{% endif %}
+      <form method="post" action="/me/telegram/code"><button class="rounded bg-orange-600 hover:bg-orange-500 px-3 py-1.5 text-sm font-medium">Link Telegram</button></form>
+    {% endif %}
+  </section>
+
+  {# Discord #}
+  <section class="rounded-lg border border-slate-800 p-4">
+    <h3 class="font-medium mb-2">Discord</h3>
+    <form method="post" action="/me/discord" class="flex gap-2 mb-2">
+      <input name="discord_user_id" value="{{ links.discord_user_id or '' }}" inputmode="numeric" pattern="[0-9]*"
+             placeholder="Your Discord user id"
+             class="flex-1 rounded bg-slate-900 border border-slate-700 px-3 py-1.5 text-sm tabular-nums focus:border-orange-400 outline-none">
+      <button class="rounded bg-orange-600 hover:bg-orange-500 px-3 py-1.5 text-sm font-medium">Save</button>
+    </form>
+    <p class="text-xs text-slate-500 mb-3">Where the id comes from: Discord &rarr; Settings &rarr; Advanced &rarr; Developer Mode on &rarr; right-click your name &rarr; Copy User ID.</p>
+    {% if links.discord_user_id %}
+    <div class="flex gap-2">
+      <form method="post" action="/me/discord/test"><button class="rounded bg-slate-700 hover:bg-slate-600 px-3 py-1.5 text-sm">Send me a test</button></form>
+      <form method="post" action="/me/discord/unlink"><button class="rounded border border-slate-700 hover:border-rose-500 hover:text-rose-300 px-3 py-1.5 text-sm">Unlink</button></form>
+    </div>
+    {% endif %}
+  </section>
+</div>
+
+{# Where my alerts go #}
+<section class="rounded-lg border border-slate-800 p-4 mt-4">
+  <h3 class="font-medium mb-2">Where my alerts go</h3>
+  <form method="post" action="/me/channels" class="space-y-2">
+    {% for ch, linked in [("telegram", links.telegram_chat_id), ("discord", links.discord_user_id)] %}
+    <label class="flex items-center gap-2 text-sm {% if not linked %}text-slate-500{% else %}text-slate-300{% endif %}">
+      <input type="checkbox" name="channels" value="{{ ch }}" {% if ch in links.channels %}checked{% endif %} {% if not linked %}disabled{% endif %}>
+      {{ ch|capitalize }}{% if not linked %} <span class="text-xs">&middot; link {{ ch|capitalize }} above first</span>{% endif %}
+    </label>
+    {% endfor %}
+    <button class="rounded bg-slate-700 hover:bg-slate-600 px-3 py-1.5 text-sm">Save</button>
+  </form>
+  {% if not links.channels %}<p class="text-xs text-slate-500 mt-2">Nothing ticked = your own alerts are off.</p>{% endif %}
+</section>
+
+{# My subscriptions #}
+<section class="rounded-lg border border-slate-800 p-4 mt-4">
+  <h3 class="font-medium mb-2">My subscriptions</h3>
+  {% if counts %}
+  <p class="text-sm text-slate-300 mb-1">{{ counts.econ or 0 }} economic release{{ '' if (counts.econ or 0) == 1 else 's' }} &middot; {{ counts.earn or 0 }} earnings ticker{{ '' if (counts.earn or 0) == 1 else 's' }}</p>
+  {% endif %}
+  <p class="text-sm text-slate-400">Tick the bell on a release or an earnings row to subscribe &mdash; <a href="/calendar/month" class="text-orange-300 hover:underline">open the Calendar</a>.</p>
+</section>
+{% endblock %}

@@ -45,7 +45,7 @@ from app.config import settings                  # noqa: E402
 from app import models                           # noqa: E402,F401  (register models on Base)
 
 DASH_ROOT = Path(__file__).resolve().parent.parent      # dashboard_tst/
-HEAD = "c8d9e0f1a2b3"           # v4.291: matp_refresh_requests.progress_at / requeues (abandoned runs re-queued)
+HEAD = "d9e0f1a2b3c4"           # v4.304: cal_subscriptions + cal_alert_sends (CALENDAR_ALERTS_DESIGN.md)
 PREVIOUS_HEAD = "e2f3a4b5c6d7"     # test_option_store: the revision BEFORE the options-module tables
 
 

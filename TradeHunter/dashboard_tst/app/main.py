@@ -44,6 +44,7 @@ from .routes import options_page as options_page_routes
 from .routes import calc as calc_routes
 from .routes import macro as macro_routes
 from .routes import feedback as feedback_routes
+from .routes import me as me_routes   # v4.304: /me - My profile (calendar alert links)
 from .routes import logos as logos_routes
 from .routes import finviz as finviz_routes
 from .routes import matp as matp_routes
@@ -90,6 +91,7 @@ for _routes_mod in (
     company_analysis_routes, sector_routes, macro_routes, calendar_routes, insights_routes,
     discussions_routes,                                                      # v4.275
     option_studies_routes,                                                   # v4.279
+    me_routes,                                                               # v4.304
 ):
     _routes_mod.templates.env.globals["version"] = APP_VERSION
     _routes_mod.templates.env.globals["nav_for"] = menus.nav_for   # access-filtered nav
@@ -257,6 +259,12 @@ async def lifespan(app: FastAPI):
         _discussion_sync.start_background()
     except Exception as exc:  # noqa: BLE001
         log.warning("discussions sync not started: %s", exc)
+    # v4.304: the calendar alerts - one daily digest of releases + earnings (CALENDAR_ALERTS_DESIGN.md §4)
+    try:
+        from .services import cal_alerts as _cal_alerts
+        _cal_alerts.start_background()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("calendar alerts not started: %s", exc)
     yield
 
 
@@ -305,6 +313,7 @@ def create_app() -> FastAPI:
     # only, no per-menu gate, same as the drawings API.
     app.include_router(options_routes.router)
     app.include_router(feedback_routes.router)
+    app.include_router(me_routes.router)              # v4.304: /me - My profile (CALENDAR_ALERTS_DESIGN.md §5)
     app.include_router(logos_routes.router)          # v4.221: GET /logo/<SYM>
     app.include_router(discussions_routes.router)    # v4.275: /discussions (DISCUSSIONS_DESIGN.md)
     app.include_router(option_studies_routes.router) # v4.279: /setups/option/<id> - a shared option setup

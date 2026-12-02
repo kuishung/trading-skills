@@ -115,6 +115,48 @@ def create_study_thread(name: str, embed: dict | None = None, image: bytes | Non
         return None
 
 
+def post_channel_message(channel_id: str | None, content: str) -> bool:
+    """v4.304: a plain message from the bot into any channel (or thread) by id - the calendar digests' topics.
+    False when not configured or refused. Never raises."""
+    if not (bot_configured() and channel_id and content):
+        return False
+    try:
+        r = httpx.post(f"{_API}/channels/{channel_id}/messages", headers=_bot_headers(),
+                       json={"content": content[:1990]}, timeout=8.0)
+        if r.status_code // 100 != 2:
+            log.warning("discord channel message non-2xx: %s %s", r.status_code, (r.text or "")[:200])
+            return False
+        return True
+    except Exception as e:  # noqa: BLE001
+        log.warning("discord channel message error: %s", e)
+        return False
+
+
+def send_dm(user_id: str | None, content: str) -> tuple[bool, str]:
+    """v4.304 (CALENDAR_ALERTS_DESIGN.md §5): a private message from the bot to a member by their Discord user
+    id - ``POST /users/@me/channels`` opens (or finds) the DM channel, then a message into it. The member must
+    share a server with the bot and allow DMs from its members. Returns ``(ok, why)``; never raises."""
+    if not bot_configured():
+        return False, "the Discord bot is not configured"
+    if not user_id or not str(user_id).strip().isdigit():
+        return False, "no Discord user id"
+    try:
+        r = httpx.post(f"{_API}/users/@me/channels", headers=_bot_headers(),
+                       json={"recipient_id": str(user_id).strip()}, timeout=8.0)
+        if r.status_code // 100 != 2:
+            return False, f"Discord refused to open the chat (HTTP {r.status_code}): {(r.text or '')[:160]}"
+        ch = str((r.json() or {}).get("id") or "")
+        if not ch:
+            return False, "Discord gave no chat id"
+        r2 = httpx.post(f"{_API}/channels/{ch}/messages", headers=_bot_headers(),
+                        json={"content": content[:1990]}, timeout=8.0)
+        if r2.status_code // 100 != 2:
+            return False, f"Discord refused the message (HTTP {r2.status_code}): {(r2.text or '')[:160]}"
+        return True, ""
+    except Exception as e:  # noqa: BLE001
+        return False, f"Discord could not be reached: {e}"
+
+
 def delete_thread(thread_id: str | None) -> bool | None:
     """v4.302 (an admin deletes a discussion): delete the thread on Discord too (``DELETE /channels/{id}``; the bot
     needs Manage Threads). True when Discord answered 2xx, False when it refused, None when nothing was tried (no

@@ -34,6 +34,13 @@ KEYS: dict[str, tuple[str, str, bool]] = {
     "telegram_group_id": ("Telegram group id (discussions)", "TELEGRAM_GROUP_ID", False),
     # v4.278: "1" = a reply in one chat is relayed into the other (Discord <-> Telegram); off by default
     "discussions_relay": ("Relay replies between Discord and Telegram", "TST_DISCUSSIONS_RELAY", False),
+    # v4.304 (CALENDAR_ALERTS_DESIGN.md §2.4): the daily digests of releases and earnings
+    "cal_alerts_on": ("Calendar alerts on", "TST_CAL_ALERTS_ON", False),
+    "cal_alerts_time": ("Calendar alerts send time (HH:MM MYT)", "TST_CAL_ALERTS_TIME", False),
+    "cal_alerts_tg_macro_topic": ("Telegram topic id - Macro Events", "TST_CAL_ALERTS_TG_MACRO_TOPIC", False),
+    "cal_alerts_tg_earn_topic": ("Telegram topic id - Earnings", "TST_CAL_ALERTS_TG_EARN_TOPIC", False),
+    "cal_alerts_dc_macro_channel": ("Discord channel id - Macro Events", "TST_CAL_ALERTS_DC_MACRO_CHANNEL", False),
+    "cal_alerts_dc_earn_channel": ("Discord channel id - Earnings", "TST_CAL_ALERTS_DC_EARN_CHANNEL", False),
 }
 TTL = 10.0                   # seconds a read is reused before the table is asked again
 MAX_LEN = 2000

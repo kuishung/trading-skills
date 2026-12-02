@@ -19,6 +19,12 @@
                {% else %}border-slate-700 text-slate-400 hover:text-slate-200 hover:border-slate-600{% endif %}">{{ label }}</button>
 {%- endmacro %}
 
+{# v4.304: "Subscribed" - only the releases and tickers the member belled (CALENDAR_ALERTS_DESIGN.md §6).
+   Same button as `pill`, the url flips `subs` and keeps every other control. #}
+{% macro subscribed(url, subs) -%}
+{{ pill(url(subs=(0 if subs else 1)), "Subscribed", subs, "Only the releases and tickers I subscribed") }}
+{%- endmacro %}
+
 {% macro step(href, glyph, title) -%}
 <button type="button" hx-get="{{ href }}" hx-target="#calPanel" hx-swap="innerHTML"
         title="{{ title }}" aria-label="{{ title }}"
