@@ -227,6 +227,16 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-03 - v4.305: Calendar alerts - "Send a test message", and the skips say why
+
+The user pressed Send now on the first day and read *"sent 0, errors 0, skipped 4 · 0 members"* - correct (no Macro
+Insights release that day, no subscribed tickers yet) but mute. `services/cal_alerts`: every skip names its reason
+("no Macro Insights release today", "no subscribed tickers", "none of the subscribed tickers reports today",
+"nothing due for the member's picks", or the missing destination) and the flash counts them - *"skipped 4 (no Macro
+Insights release today x2, no subscribed tickers x2)"*. New **Send a test message** on the card
+(`POST /admin/cal-alerts/send-test`, `send_test`): one line into each of the four topics / channels and the admin's
+own linked chats, each answered "sent" or the reason, nothing recorded as a digest. Test: `test_cal_alerts`.
+
 ### 2026-12-02 - v4.304: Calendar alerts - the day's releases and earnings into Telegram and Discord (CALENDAR_ALERTS_DESIGN.md)
 
 The user: *"in telegram or discord i want to add channel to inform me about the calendar event like FOMC meeting or

@@ -352,10 +352,24 @@ def cal_alerts_send_now(admin: User = Depends(require_admin), db: Session = Depe
     from ..services import cal_alerts
 
     try:
-        words = cal_alerts.summary_words(cal_alerts.send_now(db))
+        words = "Send now - " + cal_alerts.summary_words(cal_alerts.send_now(db))
     except Exception as exc:  # noqa: BLE001
         words = f"Send now failed: {type(exc).__name__}: {exc}"
-    return RedirectResponse(url="/admin/integrations?calsent=" + quote(words[:400]), status_code=303)
+    return RedirectResponse(url="/admin/integrations?calsent=" + quote(words[:500]), status_code=303)
+
+
+@router.post("/cal-alerts/send-test")
+def cal_alerts_send_test(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """v4.305: the card's "Send a test message" - one line into each configured destination and the admin's own
+    linked chats, so the ids and the bots are checked without waiting for a day with something due."""
+    from ..services import cal_alerts
+
+    try:
+        db._th_test_admin = admin                     # the admin's own linked chats get the line too
+        words = cal_alerts.test_words(cal_alerts.send_test(db, by=admin.display_name or admin.email or "an administrator"))
+    except Exception as exc:  # noqa: BLE001
+        words = f"Test failed: {type(exc).__name__}: {exc}"
+    return RedirectResponse(url="/admin/integrations?calsent=" + quote(words[:500]), status_code=303)
 
 
 def _ts_words(iso: str | None) -> str:

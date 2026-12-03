@@ -295,9 +295,11 @@ def _subscribers(db) -> list:
 # ─────────────────────────── one pass ───────────────────────────
 
 def _send_one(db, summary: dict, *, day: _dt.date, scope: str, channel: str, user_id: int | None,
-              force: bool, has_words: bool, ready: str | None, send) -> None:
+              force: bool, has_words: bool, ready: str | None, send, why_empty: str = "nothing due") -> None:
     """Send (or skip) one digest and record it by key. ``ready`` = why the destination cannot be used (None =
-    configured); ``send()`` -> (ok, why). Never raises."""
+    configured); ``send()`` -> (ok, why); ``why_empty`` = the skip's words when there is nothing to say (v4.305:
+    "no Macro Insights release today", "no subscribed tickers" - the user pressed Send now, read "skipped 4" and
+    could not tell why). Never raises."""
     from ..models import CalAlertSend
 
     key = f"{day.isoformat()}:{scope}:{channel}:{user_id or 0}"
@@ -307,7 +309,7 @@ def _send_one(db, summary: dict, *, day: _dt.date, scope: str, channel: str, use
             summary["repeats"] += 1
             return
         if not has_words:
-            status, err = "skipped", "nothing due"
+            status, err = "skipped", why_empty or "nothing due"
         elif ready:
             status, err = "skipped", ready
         else:
@@ -323,6 +325,9 @@ def _send_one(db, summary: dict, *, day: _dt.date, scope: str, channel: str, use
         row.sent_at = _utcnow().replace(tzinfo=None)
         db.commit()
         summary[{"sent": "sent", "error": "errors", "skipped": "skipped"}[status]] += 1
+        if status == "skipped":                       # v4.305: the reasons, counted, for the card's flash
+            skips = summary.setdefault("skips", {})
+            skips[err] = skips.get(err, 0) + 1
         if status == "error" and not summary.get("first_error"):
             summary["first_error"] = f"{scope} {channel}: {err}"[:200]
     except Exception as exc:  # noqa: BLE001
@@ -401,16 +406,19 @@ def run_once(db, *, force: bool = False, now: _dt.datetime | None = None) -> dic
         # the shared digests - "all events stays within the same topic not opening new topic each event"
         macro = build_macro(day)
         mh, mt = words_macro(macro, day)
+        no_macro = "no Macro Insights release today"
         _send_one(db, summary, day=day, scope="macro", channel="telegram", user_id=None, force=force,
-                  has_words=bool(macro), ready=_tg_topic_ready(tg_macro), send=_tg_topic(mh, tg_macro))
+                  has_words=bool(macro), ready=_tg_topic_ready(tg_macro), send=_tg_topic(mh, tg_macro), why_empty=no_macro)
         _send_one(db, summary, day=day, scope="macro", channel="discord", user_id=None, force=force,
-                  has_words=bool(macro), ready=_dc_channel_ready(dc_macro), send=_dc_channel(mt, dc_macro))
-        earn_all = build_earnings(day, _all_earn(db))
+                  has_words=bool(macro), ready=_dc_channel_ready(dc_macro), send=_dc_channel(mt, dc_macro), why_empty=no_macro)
+        tickers = _all_earn(db)
+        earn_all = build_earnings(day, tickers)
         eh, et = words_earnings(earn_all, day)
+        no_earn = "no subscribed tickers" if not tickers else "none of the subscribed tickers reports today"
         _send_one(db, summary, day=day, scope="earn", channel="telegram", user_id=None, force=force,
-                  has_words=bool(earn_all), ready=_tg_topic_ready(tg_earn), send=_tg_topic(eh, tg_earn))
+                  has_words=bool(earn_all), ready=_tg_topic_ready(tg_earn), send=_tg_topic(eh, tg_earn), why_empty=no_earn)
         _send_one(db, summary, day=day, scope="earn", channel="discord", user_id=None, force=force,
-                  has_words=bool(earn_all), ready=_dc_channel_ready(dc_earn), send=_dc_channel(et, dc_earn))
+                  has_words=bool(earn_all), ready=_dc_channel_ready(dc_earn), send=_dc_channel(et, dc_earn), why_empty=no_earn)
 
         # each subscriber privately - "The earning i want it to inform only my selected tickers."
         for u in _subscribers(db):
@@ -434,7 +442,7 @@ def run_once(db, *, force: bool = False, now: _dt.datetime | None = None) -> dic
                         return discord.send_dm(uid, t)
                     ready = None if discord.bot_configured() else "the Discord bot is not configured"
                 _send_one(db, summary, day=day, scope="member", channel=c, user_id=u.id, force=force,
-                          has_words=bool(econ or earn), ready=ready, send=go)
+                          has_words=bool(econ or earn), ready=ready, send=go, why_empty="nothing due for the member's picks")
     except Exception as exc:  # noqa: BLE001 - never raise out of a pass
         log.warning("cal alerts pass failed: %s", exc)
         summary["errors"] += 1
@@ -451,6 +459,8 @@ def summary_words(s: dict) -> str:
     if not s.get("ran"):
         return f"{s.get('day')}: nothing sent ({s.get('reason') or 'not due'})"
     out = f"{s.get('day')}: sent {s.get('sent', 0)}, errors {s.get('errors', 0)}, skipped {s.get('skipped', 0)}"
+    if s.get("skips"):                               # v4.305: why - "skipped 4 (no Macro Insights release today x2, ...)"
+        out += " (" + ", ".join(f"{why} x{n}" if n > 1 else why for why, n in s["skips"].items()) + ")"
     if s.get("repeats"):
         out += f", already sent {s['repeats']}"
     out += f" · {s.get('members', 0)} member{'s' if s.get('members') != 1 else ''}"
@@ -512,6 +522,52 @@ def status(path: Path | None = None) -> dict:
         return json.loads(p.read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001
         return {"running": False, "absent": True}
+
+
+def send_test(db, by: str = "an administrator", now: _dt.datetime | None = None) -> list[dict]:
+    """v4.305 (the user pressed Send now on a day with nothing due and saw "skipped 4"): one short test line into
+    each of the four shared destinations, and into the chats the pressing admin linked, so the ids and the bots
+    can be checked at once. Nothing is recorded as a digest. Returns ``[{dest, ok, why}]``; never raises."""
+    from . import app_settings, discord, member_links, telegram
+
+    now = now or _utcnow()
+    when = now.astimezone(MYT).strftime("%Y-%m-%d %H:%M MYT")
+    text = f"TradeHunter calendar alerts - test message from {by} at {when}. The daily digests will arrive here."
+    html = _html.escape(text)
+    get = app_settings.get
+    out: list[dict] = []
+
+    def one(dest: str, ready: str | None, send) -> None:
+        if ready:
+            out.append({"dest": dest, "ok": False, "why": ready})
+            return
+        try:
+            ok, why = send()
+        except Exception as exc:  # noqa: BLE001
+            ok, why = False, f"{type(exc).__name__}: {exc}"
+        out.append({"dest": dest, "ok": bool(ok), "why": ("" if ok else (str(why or "refused")))[:200]})
+
+    tg_macro, tg_earn = get("cal_alerts_tg_macro_topic"), get("cal_alerts_tg_earn_topic")
+    dc_macro, dc_earn = get("cal_alerts_dc_macro_channel"), get("cal_alerts_dc_earn_channel")
+    one("Telegram Macro Events topic", _tg_topic_ready(tg_macro), _tg_topic(html, tg_macro))
+    one("Telegram Earnings topic", _tg_topic_ready(tg_earn), _tg_topic(html, tg_earn))
+    one("Discord Macro Events channel", _dc_channel_ready(dc_macro), _dc_channel(text, dc_macro))
+    one("Discord Earnings channel", _dc_channel_ready(dc_earn), _dc_channel(text, dc_earn))
+    admin = getattr(db, "_th_test_admin", None)
+    if admin is not None:
+        links = member_links.read(admin)
+        if links["telegram_chat_id"]:
+            one("your Telegram", None if telegram.configured() else "the Telegram bot is not configured",
+                lambda: telegram.send(html, chat_id=links["telegram_chat_id"]))
+        if links["discord_user_id"]:
+            one("your Discord", None if discord.bot_configured() else "the Discord bot is not configured",
+                lambda: discord.send_dm(links["discord_user_id"], text))
+    return out
+
+
+def test_words(res: list[dict]) -> str:
+    """``Test - Telegram Macro Events topic: sent · Discord Earnings channel: no Discord channel id`` (the flash)."""
+    return "Test - " + " · ".join(f"{r['dest']}: {'sent' if r['ok'] else r['why']}" for r in res)
 
 
 def send_now(db) -> dict:

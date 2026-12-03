@@ -157,8 +157,25 @@ def test_the_clock_and_the_switch_and_skips(db, admin, user, wired, monkeypatch)
     assert res["sent"] == 1 and res["errors"] == 1 and res["skipped"] == 2
     rows = {r.key: r for r in db.query(models.CalAlertSend)}
     assert rows["2026-12-02:macro:telegram:0"].status == "error" and "thread not found" in rows["2026-12-02:macro:telegram:0"].error
-    assert rows["2026-12-02:earn:telegram:0"].error == "nothing due"
+    assert rows["2026-12-02:earn:telegram:0"].error == "no subscribed tickers"          # v4.305: the reason names why
     assert "thread not found" in cal_alerts.summary_words(res)
+    assert "skipped 2 (no subscribed tickers x2)" in cal_alerts.summary_words(res)
+
+
+def test_a_test_message_reaches_every_configured_destination_and_says_what_is_missing(db, admin, wired):
+    """v4.305 (the user: "Send now - sent 0, errors 0, skipped 4 · 0 members. i press send"): the plumbing checked
+    without waiting for a day with something due."""
+    calls = wired
+    app_settings.set_many(db, admin, {"cal_alerts_dc_earn_channel": ""})
+    res = cal_alerts.send_test(db, by="Admin", now=_dt.datetime(2026, 12, 3, 12, 0, tzinfo=UTC))
+    assert [(r["dest"], r["ok"]) for r in res] == [("Telegram Macro Events topic", True), ("Telegram Earnings topic", True),
+                                                   ("Discord Macro Events channel", True), ("Discord Earnings channel", False)]
+    assert res[-1]["why"] == "no Discord channel id"
+    assert [c[:3] for c in calls] == [("tg_topic", "-100777", "11"), ("tg_topic", "-100777", "12"), ("dc_channel", "901", None)]
+    assert "test message from Admin at 2026-12-03 20:00 MYT" in calls[0][3]
+    assert db.query(models.CalAlertSend).count() == 0                                  # a test is never a digest
+    words = cal_alerts.test_words(res)
+    assert words.startswith("Test - Telegram Macro Events topic: sent") and words.endswith("Discord Earnings channel: no Discord channel id")
 
 
 def test_the_card_saves_the_six_settings_and_checks_the_time(engine, db, admin, monkeypatch):

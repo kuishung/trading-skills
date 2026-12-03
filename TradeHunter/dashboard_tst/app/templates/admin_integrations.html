@@ -119,7 +119,7 @@
           {% if cal.on %}<span class="text-emerald-300">On.</span>{% else %}<span class="text-slate-500">Off.</span>{% endif %}</p>
       </div>
     </div>
-    {% if calsent %}<div class="mb-3 rounded-lg border border-sky-600/40 bg-sky-500/10 px-3 py-2 text-xs text-sky-200">Send now - {{ calsent }}</div>{% endif %}
+    {% if calsent %}<div class="mb-3 rounded-lg border border-sky-600/40 bg-sky-500/10 px-3 py-2 text-xs text-sky-200">{{ calsent }}</div>{% endif %}
     <label class="flex items-center gap-2 text-sm text-slate-200 cursor-pointer mb-3">
       <input type="checkbox" name="cal_alerts_on" value="1" {% if cal.on %}checked{% endif %} class="accent-emerald-500">
       Send the daily calendar digests
@@ -156,9 +156,11 @@
       {% else %}<p class="text-slate-600">No member has linked a chat or subscribed yet.</p>{% endif %}
     </div>
     <div class="mt-3 flex items-center gap-3">
+      <button type="submit" formaction="/admin/cal-alerts/send-test" formmethod="post"
+              class="rounded-lg border border-emerald-600/60 hover:border-emerald-400 px-3 py-1.5 text-sm text-emerald-200 transition">Send a test message</button>
       <button type="submit" formaction="/admin/cal-alerts/send-now" formmethod="post"
               class="rounded-lg border border-slate-600 hover:border-emerald-500 px-3 py-1.5 text-sm text-slate-200 transition">Send now</button>
-      <span class="text-[11px] text-slate-600">Sends today's digests at once (the saved settings - press Save first after a change), even if they already went out.</span>
+      <span class="text-[11px] text-slate-600">The test puts one line into each topic / channel and your own linked chats (press Save first after a change). Send now sends today's real digests - "skipped" means nothing was due or a destination is not set.</span>
     </div>
   </section>
 
