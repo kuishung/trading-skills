@@ -59,6 +59,15 @@
             {% else %}{{ e.title }}{% endif %}
             {% if e.period %}<span class="text-[11px] text-slate-500">{{ e.period }}</span>{% endif %}
           </div>
+          {# v4.306 (user: "i need the link for user to go to monitor the announcement in realtime"): the live
+             calendar (actual against forecast within seconds), the official source, the Fed's stream #}
+          {% if event_links is defined %}{% set lk = event_links(e.title) %}
+          <div class="cal-watch flex flex-wrap items-center gap-x-2 text-[11px] mt-0.5">
+            <a href="{{ lk.live }}" target="_blank" rel="noopener" class="text-emerald-300 hover:underline" title="Live calendar: the actual against the forecast as it prints">&#9654; live &#8599;</a>
+            {% if lk.source %}<a href="{{ lk.source.url }}" target="_blank" rel="noopener" class="text-slate-400 hover:text-slate-200 hover:underline" title="The official page that publishes the figure">{{ lk.source.label }} &#8599;</a>{% endif %}
+            {% if lk.stream %}<a href="{{ lk.stream.url }}" target="_blank" rel="noopener" class="text-sky-300 hover:underline" title="The press conference stream">{{ lk.stream.label }} &#8599;</a>{% endif %}
+          </div>
+          {% endif %}
           {% if e.actual or e.forecast or e.previous %}
           <div class="flex items-baseline gap-3 mt-0.5 text-[12px] tabular-nums">
             <span class="{% if e.surprise == 1 %}text-emerald-400{% elif e.surprise == -1 %}text-rose-400{% else %}text-slate-200{% endif %}">

@@ -227,6 +227,18 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-04 - v4.306: where to watch a release land - links on every macro event
+
+The user: *"for intraday trader they need to see exactly what happen to market sentiment when it is announced. So in
+the tradehunter, i need the link for user to go to monitor the announcement in realtime."* `services/event_links.py`:
+for a release title, **live** (ForexFactory's calendar opened on that day - the actual against the forecast within
+seconds of the print), **source** (the official page: BLS for CPI / PPI / jobs / JOLTS, BEA for PCE / GDP, the Fed's
+press releases, the DOL claims, ISM, Census, Michigan, NAR, ADP - matched by the feed's title) and, for the Fed
+decision, **stream** (the press conference). Shown under every release in the Calendar day panel (`_cal_daydetail.html`,
+`event_links` in the panel's context) and appended to every release line of the digests (`cal_alerts._section`
+takes a line's HTML / text tail; Telegram gets anchors, Discord the URLs in angle brackets so no preview cards).
+Tests: `test_event_links`.
+
 ### 2026-12-03 - v4.305: Calendar alerts - "Send a test message", and the skips say why
 
 The user pressed Send now on the first day and read *"sent 0, errors 0, skipped 4 · 0 members"* - correct (no Macro

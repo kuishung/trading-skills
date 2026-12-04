@@ -231,16 +231,32 @@ def _earn_parts(r: dict) -> list[str]:
     return parts
 
 
-def _section(title: str, lines: list[list[str]]) -> tuple[str, str]:
+def _section(title: str, lines: list) -> tuple[str, str]:
+    """A line is a list of parts, or (parts, html_tail, text_tail) - v4.306: the release lines carry their links
+    (already-safe HTML, and text with the URLs) after the escaped parts."""
     esc = _html.escape
-    html = f"<b>{esc(title)}</b>\n" + "\n".join(esc(" · ".join(p)) for p in lines)
-    text = f"**{title}**\n" + "\n".join(" · ".join(p) for p in lines)
+    hs, ts = [], []
+    for ln in lines:
+        parts, ht, tt = (ln if isinstance(ln, tuple) else (ln, "", ""))
+        hs.append(esc(" · ".join(parts)) + (" · " + ht if ht else ""))
+        ts.append(" · ".join(parts) + (" · " + tt if tt else ""))
+    html = f"<b>{esc(title)}</b>\n" + "\n".join(hs)
+    text = f"**{title}**\n" + "\n".join(ts)
     return html, text
+
+
+def _macro_line(e: dict, day: _dt.date) -> tuple:
+    """v4.306 (user: "they need to see exactly what happen to market sentiment when it is announced ... i need the
+    link for user to go to monitor the announcement in realtime"): the parts plus the live / source / stream links."""
+    from . import event_links
+
+    ht, tt = event_links.tails(e.get("title") or "", day)
+    return _macro_parts(e), ht, tt
 
 
 def words_macro(rows: list[dict], day: _dt.date) -> tuple[str, str]:
     """(Telegram HTML, Discord text) of the Macro Events digest."""
-    return _section(f"Macro Events · {day_words(day)}", [_macro_parts(e) for e in rows])
+    return _section(f"Macro Events · {day_words(day)}", [_macro_line(e, day) for e in rows])
 
 
 def words_earnings(rows: list[dict], day: _dt.date) -> tuple[str, str]:
@@ -252,7 +268,7 @@ def words_member(econ: list[dict], earn: list[dict], day: _dt.date) -> tuple[str
     """A member's private digest: their releases, then their tickers (an empty section is left out)."""
     h, t = [f"<b>Your calendar · {_html.escape(day_words(day))}</b>"], [f"**Your calendar · {day_words(day)}**"]
     if econ:
-        a, b = _section("Releases", [_macro_parts(e) for e in econ])
+        a, b = _section("Releases", [_macro_line(e, day) for e in econ])
         h.append(a)
         t.append(b)
     if earn:

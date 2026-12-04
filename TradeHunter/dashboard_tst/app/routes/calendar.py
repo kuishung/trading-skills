@@ -38,6 +38,7 @@ from ..db import get_db
 from ..models import User
 from ..security import require_user
 from ..services import cal_events as ce
+from ..services import event_links as _event_links   # v4.306
 from ..services import cal_subs
 from ..services import calendars as cal
 
@@ -267,6 +268,8 @@ def month_panel(
         "anchor": anchor, "start": start, "end": end, "today": today, "sel": sel_d,
         "weeks": _weeks(start, end), "by_date": by_date, "counts": counts,
         "sel_econ": econ.get(sel_d, []), "sel_earn": earn.get(sel_d, []),
+        # v4.306: where to watch a release land - live calendar, official source, the Fed's stream
+        "event_links": (lambda title, d=sel_d: _event_links.links_for(title, d)),
         "failed": econ_failed and earn_failed,
         "econ_failed": econ_failed, "earn_failed": earn_failed,
         "picked": picked, "imp": imp, "cap": cap, "mine": mine,
