@@ -227,6 +227,21 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-08 - v4.309: Multi Chart - zoomable, 1-4 per row, EMA20 / 50 / 300
+
+The user: *"the candle tab rename it Multi Chart; the chart need to be zoomable; user can set the chart layout to
+1,2,3,4 per row; in the chart the EMA20, 50, 300 need to be shown"*. The tab is **Multi Chart** (`/sector?tab=multi`;
+`?tab=candles` still opens it). Every chart scales by wheel / pinch and pans by drag (`handleScroll` / `handleScale`
+on), a double-click fits the range again. A **Per row** picker - Auto (the responsive 1 / 2 / 3 / 4 by screen width)
+or a fixed 1-4 - sets the grid's columns and is remembered per browser. **EMA20 (red), EMA50 (green), EMA300
+(purple)** on every chart, computed over the whole two years in the page (`cdlEma`, the SMA of the first n closes
+seeding it) and sliced with the candles so the shown part is exact; a legend in the toolbar. **The user's "the XLI
+chart is not working"**: one fund's Yahoo read had failed (a timeout or a rate limit on that single request) and its
+card said "no bars" until the whole page was reloaded. Now the API fetches a fund that came back empty once more
+after the first pass, `?symbols=XLI` fetches only the named funds, and the card says which fund Yahoo did not answer
+for with a **try again** button that refetches just that one. Checked at phone and desktop width. Tests:
+`test_sector_candles`, `test_sector_chart`.
+
 ### 2026-12-08 - v4.308: Sector Rotation - a Candles tab, one candlestick chart per fund in a grid that follows the screen
 
 The user: *"in the sector rotation I want to add a tab for individual candle stick chart with shown in a chart grid

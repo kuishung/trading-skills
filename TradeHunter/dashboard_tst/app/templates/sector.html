@@ -51,10 +51,10 @@
     </a>
     {# v4.308 (user: "add a tab for individual candle stick chart with shown in a chart grid auto adjusted based on
        screen size"): one candlestick chart per fund, in a grid of 1 / 2 / 3 / 4 columns by screen width #}
-    <a href="/sector?tab=candles" data-tab="candles" title="Candles" class="sc-tab block px-3 py-3 border-l-2 border-t border-t-slate-800/60 transition {% if tab == 'candles' %}on{% endif %}">
+    <a href="/sector?tab=multi" data-tab="multi" title="Multi Chart" class="sc-tab block px-3 py-3 border-l-2 border-t border-t-slate-800/60 transition {% if tab == 'multi' %}on{% endif %}">
       <div class="flex items-center gap-2.5">
         <span class="sc-ico" style="--c:#f59e0b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v3M7 17v3M5 7h4v10H5zM17 2v4M17 18v4M15 6h4v12h-4z"/></svg></span>
-        <span class="sc-txt min-w-0"><span class="sc-lbl block text-[16px] text-slate-200">Candles</span>
+        <span class="sc-txt min-w-0"><span class="sc-lbl block text-[16px] text-slate-200">Multi Chart</span>
           <span class="hidden lg:block text-[13px] text-slate-500">one chart per fund, in a grid</span></span>
       </div>
     </a>
@@ -84,17 +84,29 @@
     </section>
 
     {# 2. Sector Chart #}
-    {# 3. Candles - v4.308: a candlestick chart per fund in a grid that follows the screen width #}
-    <div id="scPane-candles" class="space-y-3" style="display:{% if tab == 'candles' %}block{% else %}none{% endif %}">
+    {# 3. Multi Chart - v4.308: a candlestick chart per fund in a grid that follows the screen width; v4.309 (user:
+       "the chart need to be zoomable; user can set the chart layout to 1,2,3,4 per row; EMA20, 50, 300 need to be
+       shown"): zoom by wheel / pinch / drag, a Per row picker (Auto = by screen width), the three EMAs on every chart #}
+    <div id="scPane-candles" class="space-y-3" style="display:{% if tab == 'multi' %}block{% else %}none{% endif %}">
       <section class="rounded-lg border border-slate-800 bg-slate-900/40">
-        <div class="px-3 sm:px-4 py-2.5 border-b border-slate-800 flex items-center justify-between gap-3 flex-wrap">
+        <div class="px-3 sm:px-4 py-2.5 border-b border-slate-800 flex items-center justify-between gap-x-4 gap-y-2 flex-wrap">
           <div class="flex items-center gap-1.5 text-[12px]">
             <span class="text-slate-500 mr-1">Range</span>
             {% for r in ('3M', '6M', '1Y', '2Y') %}
             <button type="button" data-cdl-range="{{ r }}" class="cdl-rng th-touch lg:min-h-0 px-2.5 py-1 rounded border border-slate-700 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 transition">{{ r }}</button>
             {% endfor %}
           </div>
-          <span id="cdlAsOf" class="text-[12px] text-slate-500">daily candles, live from Yahoo</span>
+          <div class="flex items-center gap-1.5 text-[12px]" title="Charts per row - Auto follows the screen width (1 on a phone, up to 4 on a wide monitor)">
+            <span class="text-slate-500 mr-1">Per row</span>
+            {% for n in ('auto', '1', '2', '3', '4') %}
+            <button type="button" data-cdl-cols="{{ n }}" class="cdl-cols th-touch lg:min-h-0 px-2.5 py-1 rounded border border-slate-700 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 transition">{{ 'Auto' if n == 'auto' else n }}</button>
+            {% endfor %}
+          </div>
+          <span class="text-[12px] text-slate-500 flex items-center gap-2 flex-wrap">
+            <span><b style="color:#ef4444">EMA20</b> <b style="color:#22c55e">EMA50</b> <b style="color:#a855f7">EMA300</b></span>
+            <span id="cdlAsOf">daily candles, live from Yahoo</span>
+            <span class="hidden sm:inline text-slate-600">· wheel or pinch to zoom, drag to pan, double-click to fit</span>
+          </span>
         </div>
         <div id="cdlGrid" class="p-2 sm:p-3 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
           <p id="cdlNote" class="text-[12px] text-slate-500 col-span-full px-1 py-2">Loading the funds&hellip;</p>
@@ -266,20 +278,47 @@
   function setTab(name, push) {
     $('scPane-rrg').style.display = name === 'rrg' ? 'flex' : 'none';
     $('scPane-chart').style.display = name === 'chart' ? 'block' : 'none';
-    $('scPane-candles').style.display = name === 'candles' ? 'block' : 'none';
+    $('scPane-candles').style.display = name === 'multi' ? 'block' : 'none';
     document.querySelectorAll('.sc-tab').forEach(function (a) { a.classList.toggle('on', a.dataset.tab === name); });
     if (push) history.replaceState(null, '', name === 'rrg' ? '/sector' : '/sector?tab=' + name);
     if (name === 'chart') { ensureLoaded(); if (chart) { chart.timeScale().fitContent(); tagsSoon(); } }
-    else if (name === 'candles') { candlesLoad(); }
+    else if (name === 'multi') { candlesLoad(); }
     else window.dispatchEvent(new Event('resize'));
   }
 
   // ── Candles: one candlestick chart per fund (v4.308) ──
   // The grid is CSS (1 / 2 / 3 / 4 columns by screen width); each chart sizes itself to its card (autoSize) and
   // re-fits on a resize. Two years of daily bars come once from /sector/api/candles; the Range pills slice them.
-  var CDL = {loaded: false, funds: [], charts: {}, range: 'MAX'};
+  var CDL = {loaded: false, funds: [], charts: {}, range: 'MAX', cols: 'auto'};
   var CDL_BARS = {'3M': 63, '6M': 126, '1Y': 252, '2Y': 100000};
+  var CDL_EMAS = [{n: 20, color: '#ef4444'}, {n: 50, color: '#22c55e'}, {n: 300, color: '#a855f7'}];   // v4.309
   try { CDL.range = localStorage.getItem('th_sector_candles_range') || '6M'; } catch (e) { CDL.range = '6M'; }
+  try { CDL.cols = localStorage.getItem('th_sector_candles_cols') || 'auto'; } catch (e) { CDL.cols = 'auto'; }
+  // v4.309: the EMA of the WHOLE series (the SMA of the first n closes seeds it), then sliced with the candles
+  function cdlEma(bars, n) {
+    var out = [], k = 2 / (n + 1), e = null, sum = 0;
+    for (var i = 0; i < bars.length; i++) {
+      var c = bars[i].close;
+      if (i < n) { sum += c; if (i === n - 1) e = sum / n; }
+      else e = c * k + e * (1 - k);
+      if (e != null) out.push({time: bars[i].time, value: e});
+    }
+    return out;
+  }
+  function cdlSliceEma(f, n) {           // the EMA points that fall inside the candles shown
+    var bars = cdlSlice(f.bars); if (!bars.length) return [];
+    var from = bars[0].time;
+    return (f._ema[n] || []).filter(function (p) { return p.time >= from; });
+  }
+  function cdlApplyCols() {              // the Per row picker: Auto = the responsive grid; 1-4 = fixed columns
+    var g = $('cdlGrid'), n = parseInt(CDL.cols, 10);
+    g.style.gridTemplateColumns = (n >= 1 && n <= 4) ? 'repeat(' + n + ', minmax(0, 1fr))' : '';
+    document.querySelectorAll('.cdl-cols').forEach(function (b) {
+      var on = b.dataset.cdlCols === CDL.cols;
+      b.classList.toggle('border-emerald-500', on); b.classList.toggle('text-emerald-300', on); b.classList.toggle('bg-emerald-500/10', on);
+    });
+    Object.keys(CDL.charts).forEach(function (s) { try { CDL.charts[s].chart.timeScale().fitContent(); } catch (e) {} });
+  }
   function cdlTheme() {
     var light = document.documentElement.classList.contains('light');
     return {layout: {background: {color: light ? '#ffffff' : '#0b1220'}, textColor: light ? '#475569' : '#94a3b8', fontSize: 10},
@@ -312,34 +351,73 @@
   function candlesLoad() {
     if (CDL.loaded) { Object.keys(CDL.charts).forEach(function (s) { try { CDL.charts[s].chart.timeScale().fitContent(); } catch (e) {} }); return; }
     CDL.loaded = true;
-    cdlPaintRange();
+    cdlPaintRange(); cdlApplyCols();
     fetch('/sector/api/candles', {credentials: 'same-origin'}).then(function (r) { return r.json(); }).then(function (j) {
       var grid = $('cdlGrid'); grid.innerHTML = '';
       CDL.funds = (j && j.funds) || [];
       if (j && j.as_of) $('cdlAsOf').textContent = 'daily candles, live from Yahoo · closes to ' + j.as_of;
       if (!CDL.funds.length) { grid.innerHTML = '<p class="text-[12px] text-rose-300 col-span-full px-1 py-2">The funds could not be loaded.</p>'; return; }
-      CDL.funds.forEach(function (f) {
-        var card = cdlCard(f); grid.appendChild(card);
-        var el = card.querySelector('.cdl-chart');
-        if (!f.bars.length) { el.innerHTML = '<p class="text-[12px] text-slate-500 p-3">no bars</p>'; return; }
-        var ch = LightweightCharts.createChart(el, Object.assign({autoSize: true, handleScroll: false, handleScale: false,
+      CDL.funds.forEach(function (f) { var card = cdlCard(f); grid.appendChild(card); cdlBuild(f, card); });
+    }).catch(function () { $('cdlGrid').innerHTML = '<p class="text-[12px] text-rose-300 col-span-full px-1 py-2">The funds could not be loaded.</p>'; });
+  }
+  // v4.309: one fund's chart in its card; a fund with no bars (Yahoo refused that one read) gets a "try again" that
+  // fetches only that fund (user: "the XLI chart is not working" - it said "no bars" until the page was reloaded)
+  function cdlBuild(f, card) {
+        var el = card.querySelector('.cdl-chart'); el.innerHTML = '';
+        if (!f.bars.length) {
+          el.innerHTML = '<div class="text-[12px] text-slate-500 p-3 space-y-2"><p>no bars - Yahoo did not answer for ' + f.symbol + '</p>' +
+                         '<button type="button" class="cdl-retry th-touch lg:min-h-0 px-2.5 py-1 rounded border border-slate-700 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 transition">try again</button></div>';
+          el.querySelector('.cdl-retry').addEventListener('click', function () {
+            el.innerHTML = '<p class="text-[12px] text-slate-500 p-3">fetching ' + f.symbol + '…</p>';
+            fetch('/sector/api/candles?symbols=' + encodeURIComponent(f.symbol), {credentials: 'same-origin'})
+              .then(function (r) { return r.json(); })
+              .then(function (j) {
+                var nf = ((j && j.funds) || [])[0];
+                if (nf && nf.bars && nf.bars.length) {
+                  f.bars = nf.bars; f.last = nf.last; f.change_pct = nf.change_pct;
+                  var fresh = cdlCard(f); card.replaceWith(fresh); cdlBuild(f, fresh);
+                } else cdlBuild(f, card);
+              }).catch(function () { cdlBuild(f, card); });
+          });
+          return;
+        }
+        // v4.309: zoomable - wheel / pinch scale, drag pans; a double-click fits the range again
+        var ch = LightweightCharts.createChart(el, Object.assign({autoSize: true, handleScroll: true, handleScale: true,
                                                                    crosshair: {mode: LightweightCharts.CrosshairMode.Normal}}, cdlTheme()));
         var s = ch.addCandlestickSeries({upColor: '#26a69a', downColor: '#ef5350', borderVisible: false,   // TradingView's colours (v4.292)
                                          wickUpColor: '#26a69a', wickDownColor: '#ef5350', priceLineVisible: false, lastValueVisible: true});
         s.setData(cdlSlice(f.bars)); ch.timeScale().fitContent();
-        CDL.charts[f.symbol] = {chart: ch, series: s, el: el};
-      });
-    }).catch(function () { $('cdlGrid').innerHTML = '<p class="text-[12px] text-rose-300 col-span-full px-1 py-2">The funds could not be loaded.</p>'; });
+        f._ema = {};
+        var emas = {};
+        CDL_EMAS.forEach(function (e) {                                   // v4.309: EMA20 / 50 / 300 on every chart
+          f._ema[e.n] = cdlEma(f.bars, e.n);
+          var ls = ch.addLineSeries({color: e.color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false});
+          ls.setData(cdlSliceEma(f, e.n));
+          emas[e.n] = ls;
+        });
+        el.addEventListener('dblclick', function () { ch.timeScale().fitContent(); });
+        CDL.charts[f.symbol] = {chart: ch, series: s, emas: emas, el: el};
   }
   document.querySelectorAll('.cdl-rng').forEach(function (b) {
     b.addEventListener('click', function () {
       CDL.range = b.dataset.cdlRange; try { localStorage.setItem('th_sector_candles_range', CDL.range); } catch (e) {}
       cdlPaintRange();
-      CDL.funds.forEach(function (f) { var c = CDL.charts[f.symbol]; if (c) { c.series.setData(cdlSlice(f.bars)); c.chart.timeScale().fitContent(); } });
+      CDL.funds.forEach(function (f) {
+        var c = CDL.charts[f.symbol]; if (!c) return;
+        c.series.setData(cdlSlice(f.bars));
+        CDL_EMAS.forEach(function (e) { if (c.emas[e.n]) c.emas[e.n].setData(cdlSliceEma(f, e.n)); });
+        c.chart.timeScale().fitContent();
+      });
+    });
+  });
+  document.querySelectorAll('.cdl-cols').forEach(function (b) {          // v4.309: the Per row picker
+    b.addEventListener('click', function () {
+      CDL.cols = b.dataset.cdlCols; try { localStorage.setItem('th_sector_candles_cols', CDL.cols); } catch (e) {}
+      cdlApplyCols();
     });
   });
   document.addEventListener('th:theme', function () { var t = cdlTheme(); Object.keys(CDL.charts).forEach(function (s) { try { CDL.charts[s].chart.applyOptions(t); } catch (e) {} }); });
-  if ({{ 'true' if tab == 'candles' else 'false' }}) candlesLoad();
+  if ({{ 'true' if tab == 'multi' else 'false' }}) candlesLoad();
   document.querySelectorAll('.sc-tab').forEach(function (a) {
     a.addEventListener('click', function (e) { e.preventDefault(); setTab(a.dataset.tab, true); });
   });

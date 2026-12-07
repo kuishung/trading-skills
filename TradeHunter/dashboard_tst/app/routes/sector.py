@@ -103,7 +103,9 @@ def sector_home(request: Request, tab: str = "", user: User = Depends(require_us
             for s, n in sc.ETFS]
     return templates.TemplateResponse(
         request, "sector.html",
-        {"user": user, "etfs": etfs, "tab": tab if tab in ("chart", "candles") else "rrg",   # v4.308: + Candles
+        {"user": user, "etfs": etfs,
+         # v4.308: + the multi-chart tab (named Candles then; "multi" since v4.309, "candles" still accepted)
+         "tab": "multi" if tab in ("multi", "candles") else ("chart" if tab == "chart" else "rrg"),
          "periods": [{"key": k, "days": n, "group": g} for k, n, g in sc.PERIODS],
          "default_period": sc.DEFAULT_PERIOD, "default_group": sc.DEFAULT_GROUP,
          "ticked": _sector_ticked(user)},
@@ -185,13 +187,19 @@ def sector_holdings_window(request: Request, symbol: str = "", group: str = "",
 
 
 @router.get("/api/candles")
-def api_candles(user: User = Depends(require_user)):
+def api_candles(symbols: str = "", user: User = Depends(require_user)):
     """v4.308 (user: "in the sector rotation I want to add a tab for individual candle stick chart with shown in a
     chart grid auto adjusted based on screen size"): two years of daily candles for every fund of the Sector Chart
     (the 11 SPDR sectors + SPY / QQQ), fetched LIVE from Yahoo through ``prices.fetch_daily_ohlc`` (the chart's
     own cache, 2y, so a fund already charted is a cache hit) - never the parquet store (CLAUDE.md: a live view).
     The page slices 3M / 6M / 1Y / 2Y itself. ``{as_of, funds: [{symbol, name, color, last, change_pct, bars}]}``;
-    a fund whose fetch failed comes with ``bars: []`` so the grid still shows its card."""
+    a fund whose fetch failed comes with ``bars: []`` so the grid still shows its card.
+
+    v4.309 (user: "the XLI chart is not working" - one fund's Yahoo read had failed, so its card said "no bars"
+    until the whole page was reloaded): a fund that comes back empty is fetched ONCE MORE after the first pass
+    (Yahoo's chart API times out or rate-limits a single request now and then), and ``?symbols=XLI,XLF`` fetches
+    only those funds - the card's "try again" uses it."""
+    import time
     from concurrent.futures import ThreadPoolExecutor
 
     from ..services import prices
@@ -211,10 +219,19 @@ def api_candles(user: User = Depends(require_user)):
                 continue
         return out
 
+    want = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+    syms = [s for s in sc.ETF_SYMBOLS if s in want] if want else list(sc.ETF_SYMBOLS)
     with ThreadPoolExecutor(max_workers=8) as ex:
-        bars = dict(zip(sc.ETF_SYMBOLS, ex.map(one, sc.ETF_SYMBOLS)))
+        bars = dict(zip(syms, ex.map(one, syms)))
+    missing = [s for s in syms if not bars.get(s)]
+    if missing:                                     # v4.309: one more try, one at a time, a moment later
+        time.sleep(1.0)
+        for s in missing:
+            bars[s] = one(s)
     funds, as_of = [], None
     for sym, name in sc.ETFS:
+        if sym not in bars:
+            continue
         rows = bars.get(sym) or []
         last = rows[-1]["close"] if rows else None
         prev = rows[-2]["close"] if len(rows) > 1 else None
