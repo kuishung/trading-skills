@@ -8,7 +8,11 @@
 
    Clicking any day SELECTS it: the panel re-renders with that day ringed and the
    detail column on the right filled in. Today keeps its filled date badge
-   throughout, so "today" and "the day I'm reading" never get confused. #}
+   throughout, so "today" and "the day I'm reading" never get confused.
+
+   v4.307 (mobile): below sm the controls wrap into full-width rows of pills (the long
+   "Events: ..." pill ellipsed), each grid cell shows two coloured count badges instead of
+   the titles, and the day panel sits full width under the grid (lg: keeps it on the right). #}
 {% import "_cal_controls.html" as C %}
 {% from "_time.html" import localtime %}
 
@@ -17,17 +21,17 @@
 
   {# Two filter groups sit side by side and both own an "All", so each is
      labelled in ITS OWN colour — the same sky/amber mapping as the grid. #}
-  <div class="flex items-center gap-1">
+  <div class="flex flex-wrap items-center gap-1 w-full sm:w-auto min-w-0">
     <span class="text-[11px] uppercase tracking-wide text-sky-300 mr-0.5">Econ</span>
     {% for key, label, _min in importance_filters %}{{ C.pill(url(imp=key), label, imp == key,
       "Economic releases: " ~ label) }}{% endfor %}
     {# v4.263: which releases THIS member's calendar shows - Macro Insights by default #}
     <button type="button" id="calEventsBtn" hx-get="{{ events_url }}" hx-target="#calEvents" hx-swap="innerHTML"
             title="Choose which economic releases your calendar shows (your own setting)"
-            class="text-[12px] px-2 py-1 rounded border border-sky-500/50 text-sky-300 hover:bg-sky-500/10 transition whitespace-nowrap">
+            class="text-[12px] px-2 py-1 min-h-[40px] sm:min-h-0 max-w-full min-w-0 truncate rounded border border-sky-500/50 text-sky-300 hover:bg-sky-500/10 transition whitespace-nowrap">
       Events: {{ ev_label }}{% if ev_n is not none %} ({{ ev_n }}){% endif %}</button>
   </div>
-  <div class="flex items-center gap-1">
+  <div class="flex flex-wrap items-center gap-1 w-full sm:w-auto">
     <span class="text-[11px] uppercase tracking-wide text-amber-300 mr-0.5">Earn</span>
     {% for key, label, _floor in cap_filters %}{{ C.pill(url(cap=key), label, cap == key,
       "Earnings: companies " ~ label) }}{% endfor %}
@@ -35,7 +39,7 @@
     {{ C.subscribed(url, subs) }}
   </div>
   {# countries — each pill toggles itself in/out #}
-  <div class="flex items-center gap-1 flex-wrap">
+  <div class="flex items-center gap-1 flex-wrap w-full sm:w-auto">
     {% for code, name in countries_all %}
       {% if code in picked %}
         {{ C.pill(url(countries=((picked | reject("equalto", code) | list) | join(","))), code, true, "Hide " ~ name) }}
@@ -46,7 +50,7 @@
   </div>
 
   {# legend doubles as the month's totals #}
-  <span class="ml-auto flex items-center gap-3 text-[12px] whitespace-nowrap">
+  <span class="sm:ml-auto flex items-center gap-3 text-[12px] whitespace-nowrap">
     <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-sky-500/40 border border-sky-500/60"></span>
       <span class="text-slate-400">Economic</span> <span class="text-slate-500 tabular-nums">{{ n_econ }}</span></span>
     <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-amber-500/40 border border-amber-500/60"></span>
@@ -64,6 +68,14 @@
       {% call(d, cell) C.monthgrid(weeks, by_date, today, url, anchor.month, cell_href, sel, counts) %}
         {% set econ = cell.econ or [] %}
         {% set earn = cell.earn or [] %}
+        {# v4.307: below sm - the day's counts as two small coloured badges, the whole area a tap target
+           that opens the day (the titles below need sm and up to be readable) #}
+        <button type="button" hx-get="{{ cell_href(d) }}" hx-target="#calPanel" hx-swap="innerHTML"
+                aria-label="Open {{ d.strftime('%A, %d %b %Y') }}"
+                class="sm:hidden flex-1 w-full min-h-[24px] flex flex-col items-start justify-end gap-0.5">
+          {% if econ %}<span class="rounded px-1 text-[11px] leading-4 tabular-nums bg-sky-500/20 text-sky-300" title="Economic releases">{{ econ | length }}</span>{% endif %}
+          {% if earn %}<span class="rounded px-1 text-[11px] leading-4 tabular-nums bg-amber-500/20 text-amber-300" title="Earnings">{{ earn | length }}</span>{% endif %}
+        </button>
         {% for e in econ[:2] %}
           {{ C.chip("econ", e.title,
                     e.title ~ (" (" ~ e.period ~ ")" if e.period else "") ~ " · " ~ e.country_label
@@ -93,7 +105,7 @@
 
 </div>
 
-<div class="shrink-0 px-3 py-1.5 border-t border-slate-800 text-[11px] text-slate-600 flex items-center justify-between gap-2">
+<div class="shrink-0 px-3 py-1.5 border-t border-slate-800 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
   <span>Click a day to read it &middot; times in your timezone, days by US market date (ET)</span>
   <span>TradingView economic calendar &middot; Nasdaq earnings calendar &middot; live</span>
 </div>

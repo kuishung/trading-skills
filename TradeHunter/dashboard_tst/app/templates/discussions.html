@@ -1,12 +1,17 @@
 {% extends "base.html" %}
 {% block title %}Discussions &middot; TradeHunter{% endblock %}
-{% block main_class %}flex-1 w-full px-4 py-4 overflow-hidden{% endblock %}
+{% block main_class %}flex-1 w-full px-2 sm:px-4 py-2 sm:py-4 overflow-hidden{% endblock %}
 
 {% block content %}
 {# v4.275 (DISCUSSIONS_DESIGN.md) / v4.288: Telegram Web's two panes - the chat list on the left (avatar, title, the last
    message, its time, an unread dot from th.chat.seen.<id>), the picked discussion's chat window on the right
    (_discussion_chat.html + /static/chat.js: live, replies, photos, Enter to send). Which subjects open a
-   discussion automatically is left to decide (design §6). #}
+   discussion automatically is left to decide (design §6).
+
+   v4.307 (mobile, MOBILE_DESIGN.md §3): below lg ONE pane at a time - the list by default, a picked thread full
+   screen with "← Discussions" in its header. #dsc-grid[data-view] says which; the CSS below acts only under lg,
+   so the lg: two-pane grid is untouched. The height uses 100dvh where the browser has it, so the composer stays
+   above a phone's toolbar. #}
 {% set PAL = ['#e17076', '#7bc862', '#e5ca77', '#65aadd', '#a695e7', '#ee7aae', '#6ec9cb', '#faa774'] %}
 <style>
   .dsl-row.dsl-sel { background:rgba(51,144,236,.16); }
@@ -17,18 +22,23 @@
   .dsl-row.dsl-unread .dsl-prev { color:inherit; }
   .dsh-av { width:38px; height:38px; border-radius:50%; color:#fff; font-weight:600; display:flex; align-items:center; justify-content:center; flex:none; font-size:14px; }
   .dsh-menu[open] > summary { color:inherit; }
+  @media (max-width: 1023.98px) {
+    #dsc-grid[data-view="list"] #dsc-pane { display:none; }
+    #dsc-grid[data-view="pane"] #dsc-list { display:none; }
+  }
 </style>
-<div class="flex flex-col h-[calc(100vh-6rem)] min-h-0">
-  <div class="flex-1 min-h-0 grid grid-cols-1 grid-rows-[auto_minmax(0,1fr)] lg:grid-rows-1 lg:grid-cols-[22rem_minmax(0,1fr)] rounded-xl border border-slate-800 bg-slate-900/40 overflow-hidden">
+{% set dsc_view = 'pane' if (request is defined and request.query_params.get('id')) else 'list' %}
+<div class="flex flex-col h-[calc(100vh-6rem)] supports-[height:100dvh]:h-[calc(100dvh-5rem)] lg:supports-[height:100dvh]:h-[calc(100vh-6rem)] min-h-0">
+  <div id="dsc-grid" data-view="{{ dsc_view }}" class="flex-1 min-h-0 grid grid-cols-1 grid-rows-[minmax(0,1fr)] lg:grid-rows-1 lg:grid-cols-[22rem_minmax(0,1fr)] rounded-xl border border-slate-800 bg-slate-900/40 overflow-hidden">
     {# ── left: the chat list ── #}
-    <section id="dsc-list" class="flex flex-col min-h-0 max-h-[38vh] lg:max-h-none border-b lg:border-b-0 lg:border-r border-slate-800">
+    <section id="dsc-list" class="flex flex-col min-h-0 lg:border-r border-slate-800">
       <div class="px-3 pt-2.5 pb-2 border-b border-slate-800 space-y-2 shrink-0">
         <div class="flex items-center gap-2">
           <h1 class="text-[17px] font-semibold text-slate-100">Discussions</h1>
           <span class="text-[11px] text-slate-500 tabular-nums">{{ rows|length }}</span>
         </div>
         <div class="flex items-center gap-1 text-[10px] whitespace-nowrap">
-          <span class="flex items-center gap-1">
+          <span class="flex flex-wrap items-center gap-1">
             <span class="px-1.5 py-0.5 rounded border {% if discord_ready %}border-indigo-500/50 text-indigo-300{% else %}border-slate-700 text-slate-500{% endif %}" title="{{ 'the Discord bot and channel are set' if discord_ready else 'no Discord bot token / channel id saved (Settings → Integration)' }}">Discord {{ 'ready' if discord_ready else 'not set' }}</span>
             <span class="px-1.5 py-0.5 rounded border {% if telegram_ready %}border-sky-500/50 text-sky-300{% else %}border-slate-700 text-slate-500{% endif %}" title="{{ 'the Telegram bot and group are set' if telegram_ready else ('no Telegram group id saved - Settings → Integration' if telegram_token else 'no Telegram bot token saved (Settings → Integration)') }}">Telegram {{ 'ready' if telegram_ready else 'not set' }}</span>
             {# v4.278: the admin's relay switch (Settings → Integration → Discussions) #}
@@ -56,7 +66,7 @@
             </div>
             <input name="title" required maxlength="200" placeholder="Title - becomes the thread's name" class="w-full bg-slate-950/40 border border-slate-700 rounded px-2 py-1 text-[12px] text-slate-200">
             <textarea name="body" rows="3" placeholder="The opener: what to discuss" class="w-full bg-slate-950/40 border border-slate-700 rounded px-2 py-1 text-[12px] text-slate-200"></textarea>
-            <div class="flex items-center gap-3 text-slate-400">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-400">
               <label class="flex items-center gap-1"><input type="checkbox" name="ch_discord" value="1" {% if discord_ready %}checked{% else %}disabled{% endif %} class="accent-indigo-500"> Discord thread</label>
               <label class="flex items-center gap-1"><input type="checkbox" name="ch_telegram" value="1" {% if telegram_ready %}checked{% else %}disabled{% endif %} class="accent-sky-500"> Telegram topic</label>
               <button class="ml-auto px-3 py-1 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-medium">Open</button>
@@ -108,6 +118,23 @@
     if (!m) return;
     document.querySelectorAll('#dsc-list .dsl-row').forEach(function (r) { r.classList.toggle('dsl-sel', r.getAttribute('data-did') === m[1]); });
   });
+  // v4.307 (mobile): below lg one pane at a time - a picked thread takes the screen, "← Discussions" brings the list back.
+  // Only the data-view attribute changes; the CSS that reads it is inside a max-width:1023px media query.
+  if (!window.__dscMobileBound) {
+    window.__dscMobileBound = true;
+    var narrow = function () { return !window.matchMedia('(min-width: 1024px)').matches; };
+    var view = function (v) { var g = document.getElementById('dsc-grid'); if (g) g.setAttribute('data-view', v); };
+    document.body.addEventListener('htmx:beforeSwap', function (e) {
+      if (!e.detail || !e.detail.target || e.detail.target.id !== 'dsc-pane' || !e.detail.shouldSwap) return;
+      if (narrow()) { view('pane'); window.scrollTo(0, 0); }
+    });
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('[data-dsc-back]');
+      if (!b) return;
+      e.preventDefault();
+      view('list');
+    });
+  }
   var DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   // Telegram's list times: HH:MM today, the weekday within the week, else the date

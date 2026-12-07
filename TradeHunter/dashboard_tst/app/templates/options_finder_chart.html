@@ -8,20 +8,22 @@
    BroadcastChannel "th_of_chart": this window says hello, the finder answers with its state (and again on every bar
    change); a line dragged here goes back as of-set and the finder applies it as a bar handle - so the bar, the ranking
    and both charts stay in step. The window follows the ticker the finder shows. Chromeless: no site header / menu. #}
-<div class="flex flex-col h-[calc(100vh-1.5rem)] min-h-0">
+{# v4.307 (MOBILE_DESIGN.md §4): dvh, not vh - on a phone 100vh counts the space under the browser's address bar, which
+   cut off the chart's time axis; dvh is the visible height (the same as vh on a desktop). The header rows wrap. #}
+<div class="flex flex-col h-[calc(100vh-1.5rem)] h-[calc(100dvh-1.5rem)] min-h-0">
   <div class="shrink-0 flex items-center justify-between gap-3 flex-wrap px-1 pb-1.5 text-[12px]">
     <div class="flex items-center gap-2 min-w-0">
       <span id="fcLogo"></span>
       <b id="fcSym" class="text-slate-100 text-base">{{ symbol or '-' }}</b>
       <span id="fcNote" class="text-slate-500">waiting for the Option Finder&hellip;</span>
     </div>
-    <div class="flex items-center gap-3 text-slate-500">
+    <div class="flex items-center gap-x-3 gap-y-1 flex-wrap text-slate-500">
       <span>Drag <b style="color:#fb7185">Worst</b>, <b style="color:#34d399">Target</b>, <b style="color:#38bdf8">Entry</b> &middot; the bar in the Option Finder follows</span>
-      <a id="fcBack" href="/options?tab=find{% if symbol %}&symbol={{ symbol }}{% endif %}" target="th_main" class="px-2 py-0.5 rounded border border-slate-700 text-slate-300 hover:text-white">Option Finder &#8599;</a>
-      <button type="button" onclick="window.close()" class="px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200">Close</button>
+      <a id="fcBack" href="/options?tab=find{% if symbol %}&symbol={{ symbol }}{% endif %}" target="th_main" class="th-touch inline-flex items-center lg:min-h-0 px-2 py-0.5 rounded border border-slate-700 text-slate-300 hover:text-white">Option Finder &#8599;</a>
+      <button type="button" onclick="window.close()" class="th-touch lg:min-h-0 px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200">Close</button>
     </div>
   </div>
-  <div id="fcPrices" class="shrink-0 flex items-center gap-4 px-1 pb-1.5 text-[12px] tabular-nums text-slate-400"></div>
+  <div id="fcPrices" class="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-0.5 px-1 pb-1.5 text-[12px] tabular-nums text-slate-400"></div>
   <div id="fcChart" class="flex-1 min-h-0 rounded border border-slate-800 bg-slate-950/30 relative select-none"></div>
 </div>
 

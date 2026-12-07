@@ -49,8 +49,10 @@
   {% for t in tables %}
   <section class="rounded-lg border border-slate-800 bg-slate-900/40 mt-4">
     <div class="px-4 py-2 border-b border-slate-800 text-sm font-medium text-slate-100">{{ t.title }}</div>
+    {# v4.307 (mobile): th-fixed - the wrapper already scrolls sideways; the frame's phone rule would make the table
+       a second scroller and unpin the sticky Ratio column #}
     <div class="overflow-x-auto">
-      <table class="w-full text-xs whitespace-nowrap">
+      <table class="th-fixed w-full text-xs whitespace-nowrap">
         <thead class="text-[10px] uppercase tracking-wide text-slate-500">
           <tr>
             <th class="text-left font-normal px-4 py-1.5 sticky left-0 bg-slate-900 z-10">Ratio</th>
@@ -94,7 +96,7 @@
     {% for skey, s in statements.items() %}
     {% for period in ['annual', 'quarterly'] %}
     <div class="stmt-table overflow-x-auto" data-stmt="{{ skey }}" data-period="{{ period }}" style="display:none">
-      <table class="w-full text-xs whitespace-nowrap">
+      <table class="th-fixed w-full text-xs whitespace-nowrap">
         <thead class="text-[10px] uppercase tracking-wide text-slate-500">
           <tr>
             <th class="text-left font-normal px-4 py-1.5 sticky left-0 bg-slate-900 z-10">{{ s.title }} (USD M)</th>

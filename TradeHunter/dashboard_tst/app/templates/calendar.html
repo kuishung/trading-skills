@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Calendar &middot; TradeHunter{% endblock %}
-{% block main_class %}flex-1 w-full px-4 py-4 overflow-hidden{% endblock %}
+{% block main_class %}flex-1 w-full px-3 sm:px-4 py-4 lg:overflow-hidden{% endblock %}
 
 {% block content %}
 {# Calendar shell — the month view (routes/calendar.py). The panel lazy-loads so
@@ -10,15 +10,18 @@
    scrolls internally, the page does not.
 
    The standalone Economic / Earnings tabs were removed 2026-08-20 (user) — both
-   feeds live on this one grid. #}
-<div class="flex flex-col h-[calc(100vh-6rem)] min-h-0">
+   feeds live on this one grid.
 
-  <div class="flex items-baseline gap-3 mb-3 shrink-0">
+   v4.307 (mobile): the viewport-pinned height is lg: only - below lg the page itself
+   scrolls (MOBILE_DESIGN.md §2), the grid and the day panel stacked one above the other. #}
+<div class="flex flex-col lg:h-[calc(100vh-6rem)] min-h-0">
+
+  <div class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 mb-3 shrink-0">
     <h1 class="text-xl font-semibold text-slate-100">Calendar</h1>
     <span class="text-sm text-slate-500">the month at a glance &middot; releases and reports on one grid</span>
   </div>
 
-  <section class="rounded-xl border border-slate-800 bg-slate-900/40 flex-1 min-h-0 flex flex-col overflow-hidden">
+  <section class="rounded-xl border border-slate-800 bg-slate-900/40 lg:flex-1 min-h-0 flex flex-col overflow-hidden">
     {# The panel fragment carries its OWN controls, so every control simply
        re-requests this endpoint and swaps the whole thing back in. #}
     <div id="calPanel" class="flex-1 min-h-0 flex flex-col"

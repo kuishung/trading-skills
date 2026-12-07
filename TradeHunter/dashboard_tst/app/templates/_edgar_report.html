@@ -1,7 +1,7 @@
 {# One EDGAR filing in the Earnings-tab viewer. Context: symbol, period, meta
    ({period, form, has_html, has_md} or None), md_text (only when there's no HTML). #}
 {% if meta %}
-<div class="flex items-center justify-between gap-2 mb-2 shrink-0">
+<div class="flex flex-wrap items-center justify-between gap-2 mb-2 shrink-0">
   <h4 class="text-sm font-medium text-emerald-300">{{ symbol }} {{ meta.period }}
     <span class="ml-1 text-[10px] px-1.5 py-0.5 rounded {{ 'bg-violet-500/15 text-violet-300' if meta.form == '10-K' else 'bg-sky-500/15 text-sky-300' }}">{{ meta.form }}</span>
   </h4>

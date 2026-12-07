@@ -13,12 +13,13 @@
 
 {# ── Run panel (separate): watchlist selector (changes the shown tickers) + ad-hoc ticker ── #}
 <div class="shrink-0 mb-2 rounded-lg border border-slate-800 bg-slate-900/40 p-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-  <div class="flex items-center gap-2">
+  {# v4.307 (mobile): the selector and the ticker box each take the full width on a phone, side by side from sm #}
+  <div class="flex items-center gap-2 w-full sm:w-auto">
     <span class="text-xs text-slate-500">Watchlist</span>
     {# changing this filters the middle list (navigates ?wl=…) for this view only;
        a fresh /matp always defaults back to All. #}
     <select onchange="location.href='/matp?wl='+this.value"
-            class="rounded bg-slate-950/60 border border-slate-700 px-2 py-1 text-sm focus:border-emerald-500 outline-none">
+            class="flex-1 min-w-0 sm:flex-none rounded bg-slate-950/60 border border-slate-700 px-2 py-1 text-base sm:text-sm focus:border-emerald-500 outline-none">
       <option value="all" {% if sel_wl == "all" %}selected{% endif %}>All</option>
       {# per-user starred list — see services/user_watchlist.py #}
       <option value="mine" {% if sel_wl == "mine" %}selected{% endif %}>&#9733; My Watchlist{% if my_count %} ({{ my_count }}){% endif %}</option>
@@ -34,13 +35,13 @@
     {% endif %}
   </div>
   <span class="hidden sm:block text-slate-700">|</span>
-  <form method="post" action="/matp/run-ticker" class="flex items-center gap-2">
+  <form method="post" action="/matp/run-ticker" class="flex items-center gap-2 w-full sm:w-auto">
     <span class="text-xs text-slate-500">Ticker</span>
     {# v4.299 (user: "remove the run botton and make it a magnifying glass within the ticker text box") #}
-    <div class="relative">
+    <div class="relative flex-1 sm:flex-none">
       <input name="symbol" id="tickerInput" list="tickerOptions" placeholder="ticker or company name…"
              autocomplete="off" required
-             class="w-52 rounded bg-slate-950/60 border border-slate-700 pl-2 pr-7 py-1 text-sm focus:border-emerald-500 outline-none">
+             class="w-full sm:w-52 rounded bg-slate-950/60 border border-slate-700 pl-2 pr-7 py-1 text-base sm:text-sm focus:border-emerald-500 outline-none">
       <button type="submit" id="tickerRun" title="Run MATP for this ticker" aria-label="Run MATP for this ticker"
               class="absolute right-1 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-emerald-300 transition">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -77,8 +78,8 @@
 })();
 
 // Same typeahead for the + box on My Watchlist. That input lives inside the
-// HTMX-swapped watchlist fragment (and is rendered twice — desktop aside +
-// mobile <details>), so it is bound by DELEGATION and given its own <datalist>
+// HTMX-swapped watchlist fragment (it used to be rendered twice — desktop aside +
+// mobile <details>; one copy since v4.307), so it is bound by DELEGATION and given its own <datalist>
 // created on demand. A template-side id would collide between the two panels.
 (function () {
   var seq = 0, t;
@@ -122,19 +123,29 @@
 
 {% set wl_url = "/matp/watchlist?wl=" ~ (sel_wl or "") ~ "&sym=" ~ (sel.symbol if sel else "") %}
 
-{# mobile: watchlists collapse into a dropdown above the board (lazy-loaded) #}
-<details class="lg:hidden mb-2 shrink-0 rounded-lg border border-slate-800 bg-slate-900/40">
-  <summary class="cursor-pointer px-3 py-2 text-slate-300 select-none">Watchlists &#9662;</summary>
-  <div class="p-2" hx-get="{{ wl_url }}" hx-trigger="load" hx-swap="innerHTML">
-    <div class="text-xs text-slate-500 px-2 py-2">Loading&hellip;</div>
-  </div>
-</details>
+{# v4.307 (mobile): List | Chart tabs below lg. The old phone view was a collapsed <details> copy of the watchlist
+   above the chart; now the real aside IS the list tab and the chart pane the other, one at a time (MOBILE_DESIGN.md
+   §3, two panes -> tabs). The choice lives on #matpBoard[data-mtab] (CSS below hides the other pane under lg only),
+   remembered in localStorage th:matpTab. Desktop ignores all of it: both panes show side by side as before. #}
+<div class="lg:hidden mb-2 shrink-0 flex gap-1" role="tablist">
+  <button type="button" class="matpTab th-touch flex-1 text-sm px-3 py-2 rounded border transition" data-mtab="list" role="tab">List</button>
+  <button type="button" class="matpTab th-touch flex-1 text-sm px-3 py-2 rounded border transition" data-mtab="chart" role="tab">Chart</button>
+</div>
+<style>
+  @media (max-width: 1023.98px) {
+    /* the aside carries an inline width (the desktop drag handle's); a phone wants the full width */
+    #wlAside { width: 100% !important; }
+    #matpBoard[data-mtab="list"] #chartPane { display: none; }
+    #matpBoard[data-mtab="chart"] #wlAside { display: none; }
+  }
+</style>
 
-<div class="lg:flex lg:flex-1 lg:min-h-0">
+<div id="matpBoard" data-mtab="{{ 'chart' if sel else 'list' }}" data-has-sel="{{ '1' if sel else '0' }}" class="lg:flex lg:flex-1 lg:min-h-0">
   {# MIDDLE: watchlist panel — lazy-loads the grid with runtime trend/signal.
      Width is user-adjustable via the drag handle (#wlResizer); the chosen width is
      remembered in localStorage. Default 20rem. The active-runs panel sits on top. #}
-  <aside id="wlAside" class="hidden lg:flex lg:flex-col lg:shrink-0 lg:h-full" style="width:20rem">
+  {# v4.307: shown on a phone too (was `hidden lg:flex`) - the List tab decides; see the style block above #}
+  <aside id="wlAside" class="flex flex-col lg:shrink-0 lg:h-full" style="width:20rem">
     {# `refreshRuns from:body` — the + quick-add returns that HX-Trigger, so a
        newly queued first calculation shows up here immediately. Without it the
        panel would stay blank until its own poll, which STOPS while idle. #}
@@ -157,13 +168,60 @@
 
   {# RIGHT: chart panel — fills the remaining width. Clicking a watchlist row
      HTMX-swaps ONLY this pane (#chartPane), so the watchlist doesn't reload. #}
-  <div id="chartPane" class="lg:flex-1 min-w-0 lg:h-full flex flex-col lg:min-h-0 mt-4 lg:mt-0">
+  <div id="chartPane" class="lg:flex-1 min-w-0 lg:h-full flex flex-col lg:min-h-0">
     {% include "_chart_pane.html" %}
   </div>
 </div>{# /lg:flex 3-pane #}
 </div>{# /h-full flex-col #}
 
 {% include "_at_modal.html" %}
+
+<script>
+  // ── v4.307 List | Chart tabs (below lg) ─────────────────────────────────────
+  // Width-based (matchMedia on the lg breakpoint), never user-agent. With no ticker
+  // selected the chart pane is empty, so the list shows; otherwise the remembered tab
+  // (default Chart). Tapping a watchlist row while on List flips to Chart, because the
+  // row's HTMX swap lands in the hidden chart pane and the tap would look dead.
+  (function () {
+    var board = document.getElementById('matpBoard');
+    var tabs = document.querySelectorAll('.matpTab');
+    if (!board || !tabs.length) return;
+    var KEY = 'th:matpTab';
+    var phone = window.matchMedia ? window.matchMedia('(max-width: 1023.98px)') : null;
+    function paint(name) {
+      board.setAttribute('data-mtab', name);
+      tabs.forEach(function (b) {
+        var on = b.getAttribute('data-mtab') === name;
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+        b.classList.toggle('border-emerald-500/60', on);
+        b.classList.toggle('text-emerald-300', on);
+        b.classList.toggle('bg-emerald-500/10', on);
+        b.classList.toggle('border-slate-700', !on);
+        b.classList.toggle('text-slate-400', !on);
+      });
+    }
+    function show(name, remember) {
+      paint(name);
+      if (remember) { try { localStorage.setItem(KEY, name); } catch (e) {} }
+      if (name === 'chart') { try { window.dispatchEvent(new Event('resize')); } catch (e) {} }
+    }
+    var start = board.getAttribute('data-has-sel') === '1' ? 'chart' : 'list';
+    if (start === 'chart') { try { start = localStorage.getItem(KEY) || 'chart'; } catch (e) {} }
+    paint(start);
+    tabs.forEach(function (b) {
+      b.addEventListener('click', function () { show(b.getAttribute('data-mtab'), true); });
+    });
+    document.addEventListener('click', function (e) {
+      var row = e.target.closest ? e.target.closest('a.wl-row') : null;
+      if (!row || e.target.closest('.wl-del')) return;
+      if (phone && phone.matches && board.getAttribute('data-mtab') === 'list') {
+        board.setAttribute('data-has-sel', '1');
+        show('chart', true);
+        window.scrollTo(0, 0);
+      }
+    });
+  })();
+</script>
 
 <script>
   // Move the "selected" highlight to the clicked watchlist row immediately. The

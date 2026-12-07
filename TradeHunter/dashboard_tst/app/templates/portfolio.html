@@ -5,7 +5,8 @@
 {# The board is loaded lazily: rendering it fetches an option chain per underlying
    from Cboe, which is a second or two the page shell must never wait on. Same
    pattern as Curated's list. #}
-<div class="max-w-[1400px]">
+{# v4.307 (MOBILE_DESIGN.md §4): the cap only where it means something - a phone takes the full width #}
+<div class="max-w-full lg:max-w-[1400px]">
   <div id="pfBoard" hx-get="/portfolio/list" hx-trigger="load" hx-swap="innerHTML">
     <div class="text-xs text-slate-500 py-8 text-center">Checking your positions&hellip;
       <span id="pfBoardWait" class="text-slate-600"></span></div>

@@ -27,7 +27,10 @@
 <div id="scGrid" class="grid grid-cols-1 lg:grid-cols-[13rem_1fr] gap-4 items-start">
 
   {# ── the rail ── #}
-  <nav id="scRail" class="rounded-lg border border-slate-800 bg-slate-900/40 overflow-hidden lg:sticky lg:top-4">
+  {# v4.307 (mobile): below lg the two side tabs are a row of two pills (labels only, the sub-line and the fold
+     chevron are lg-only); the lg: classes keep the desktop rail exactly as it was. The tabs' own look on a phone
+     is in the <style> block (max-width media rule), so their class strings stay as the tests pin them. #}
+  <nav id="scRail" class="grid grid-cols-2 gap-1 p-1 lg:block lg:gap-0 lg:p-0 rounded-lg border border-slate-800 bg-slate-900/40 overflow-hidden lg:sticky lg:top-4">
     <button type="button" id="scRailBtn" class="hidden lg:flex w-full items-center justify-end px-2 py-1.5 text-slate-500 hover:text-slate-200 border-b border-slate-800/60"
             title="Hide the side panel" aria-label="Hide the side panel" aria-expanded="true">
       <svg class="sc-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
@@ -36,14 +39,14 @@
       <div class="flex items-center gap-2.5">
         <span class="sc-ico" style="--c:#34d399"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></span>
         <span class="sc-txt min-w-0"><span class="sc-lbl block text-[16px] text-slate-200">RRG Chart</span>
-          <span class="block text-[13px] text-slate-500">Relative Rotation Graph</span></span>
+          <span class="hidden lg:block text-[13px] text-slate-500">Relative Rotation Graph</span></span>
       </div>
     </a>
     <a href="/sector?tab=chart" data-tab="chart" title="Sector Chart" class="sc-tab block px-3 py-3 border-l-2 border-t border-t-slate-800/60 transition {% if tab == 'chart' %}on{% endif %}">
       <div class="flex items-center gap-2.5">
         <span class="sc-ico" style="--c:#38bdf8"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg></span>
         <span class="sc-txt min-w-0"><span class="sc-lbl block text-[16px] text-slate-200">Sector Chart</span>
-          <span class="block text-[13px] text-slate-500">ETFs, performance, holdings</span></span>
+          <span class="hidden lg:block text-[13px] text-slate-500">ETFs, performance, holdings</span></span>
       </div>
     </a>
   </nav>
@@ -52,8 +55,8 @@
   <div class="min-w-0">
 
     {# 1. RRG #}
-    <section id="scPane-rrg" class="rounded-lg border border-slate-800 bg-slate-900/40 p-4 flex-col" style="display:{% if tab == 'rrg' %}flex{% else %}none{% endif %};min-height:calc(100vh - 9rem)">
-      <div class="flex items-center justify-between gap-2 mb-3 shrink-0">
+    <section id="scPane-rrg" class="rounded-lg border border-slate-800 bg-slate-900/40 p-2 sm:p-4 flex-col" style="display:{% if tab == 'rrg' %}flex{% else %}none{% endif %};min-height:calc(100vh - 9rem)">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3 shrink-0">
         <div>
           <h2 class="text-lg font-semibold text-slate-200">Relative Rotation Graph</h2>
           {# Optuma IS the RRG vendor - JdK RS-Ratio / RS-Momentum are licensed from RRG Research. First
@@ -79,7 +82,7 @@
         <div class="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between gap-3 flex-wrap">
           {# v4.255: the "ETF history" title and its line are gone; only the closes date stays #}
           <span id="scAsOf" class="text-[13px] text-slate-500" title="each line is rebased to 0% at the start of the range"></span>
-          <div class="flex items-center gap-1 text-[13px]">
+          <div class="flex flex-wrap items-center gap-1 text-[13px]">
             <span class="text-slate-500 mr-1">Range</span>
             {% for r in ['1M', '3M', '6M', '1Y', '2Y'] %}
             <button type="button" class="sc-range px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200 {% if r == '1Y' %}on{% endif %}" data-range="{{ r }}">{{ r }}</button>
@@ -98,7 +101,8 @@
             {# v4.254: a tag at the end of every drawn line - the fund's name - placed by placeTags() #}
             <div id="scTags" class="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true"></div>
           </div>
-          <div id="scTicks" class="w-full lg:w-72 shrink-0 flex flex-col gap-1 text-[16px] overflow-y-auto" style="max-height:400px">
+          {# v4.307 (mobile): below lg the tick boxes wrap into a 2-3 column grid under the chart instead of one long column #}
+          <div id="scTicks" class="w-full lg:w-72 shrink-0 grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-col gap-1 text-[15px] lg:text-[16px] overflow-y-auto" style="max-height:400px">
             {% for e in etfs %}
             <label class="sc-tick" style="--c:{{ e.color }}" title="{{ e.full_name }}">
               {# v4.258: ticked = the member's saved choice (User.prefs), SPY for a member who has never ticked #}
@@ -120,7 +124,7 @@
             <h2 class="text-lg font-semibold text-slate-200">Performance</h2>
             <p class="text-[13px] text-slate-500">every fund's return over each period of the picked group &middot; click a column to sort by it &middot; click a row to open what the fund holds in its own window</p>
           </div>
-          <div class="flex items-center gap-1 text-[13px]">
+          <div class="flex flex-wrap items-center gap-1 text-[13px]">
             <span class="text-slate-500 mr-1">Show</span>
             {% for g, lbl, hint in [('days', 'All days', '1d to 10d - trading sessions'), ('weeks', 'All weeks', '1w to 10w - 5 sessions each'), ('months', 'All months', '1m to 6m - 21 sessions each')] %}
             <button type="button" class="sc-grp px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200 {% if g == default_group %}on{% endif %}"
@@ -133,7 +137,9 @@
         {# v4.259: the table scrolls inside a height the grip under it sets (no cap until dragged); the heading stays put #}
         <div id="scFold-perf">
         <div id="scPerfScroll" class="overflow-auto">
-          <table class="w-full text-[16px]" id="scEtfTable">
+          {# v4.307 (mobile): th-fixed opts out of the frame's phone rule (table as its own scroll box) so #scPerfScroll
+             stays the ONE scroller - sideways on a phone, with the sticky heading still working; nowrap keeps rows one line #}
+          <table class="th-fixed w-full text-[15px] sm:text-[16px] whitespace-nowrap lg:whitespace-normal" id="scEtfTable">
             <thead class="text-[12px] uppercase tracking-wide text-slate-500">
               <tr id="scEtfHead" class="border-b border-slate-800">
                 <th class="text-left px-4 py-2 w-8">#</th>
@@ -155,6 +161,10 @@
 
 <style>
   .sc-tab { border-left-color: transparent; }
+  /* v4.307 (mobile): the rail's two tabs as pills side by side - no left bar, no divider, a 44px tap target */
+  @media (max-width: 1023.98px) {
+    #scRail .sc-tab { border-left-width: 0; border-top-width: 0; border-radius: .375rem; padding-top: .5rem; padding-bottom: .5rem; min-height: 44px; }
+  }
   .sc-tab:hover { background: rgba(30,41,59,.5); }
   .sc-tab.on { border-left-color: #34d399; background: rgba(16,185,129,.10); }
   .sc-tab.on .sc-lbl { color: #6ee7b7; font-weight: 500; }

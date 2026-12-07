@@ -29,7 +29,8 @@
     <input name="description" placeholder="one line — what it is / when it fires"
            class="w-full rounded bg-slate-950/60 border border-slate-700 px-2 py-1.5 text-sm focus:border-emerald-500 outline-none">
   </div>
-  <button class="rounded bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-sm font-medium">Create &amp; teach</button>
+  {# v4.307 (MOBILE_DESIGN.md §4): full width on a phone, where the two fields stack above it #}
+  <button class="w-full sm:w-auto rounded bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-sm font-medium">Create &amp; teach</button>
 </form>
 
 {% if patterns %}

@@ -101,6 +101,15 @@
   .thc-clip { color:var(--thc-meta); opacity:.55; cursor:not-allowed; }
   .thc-empty { color:var(--thc-meta); }
   .thc-empty span { background:var(--thc-pill); color:var(--thc-pill-tx); }
+  /* v4.307 (mobile): a narrow window (compact, set by chat.js under 560 px) keeps 12 px gutters and lets a bubble use
+     the width (below lg only, the desktop embeds keep theirs); under sm the composer's text is 16 px so a phone does not zoom in on focus (MOBILE_DESIGN.md §3) */
+  @media (max-width: 1023.98px) {
+    .thc-compact .thc-list { padding:6px 12px 10px; }
+    .thc-compact .thc-unread { margin:8px -12px; }
+  }
+  @media (max-width: 639.98px) {
+    html .thchat textarea.thc-input, html.light .thchat textarea.thc-input, html .thchat textarea.thc-input:focus { font-size:16px !important; }
+  }
 </style>
 <div id="thchat-{{ d.id }}" class="thchat flex-1 min-h-0 flex flex-col" data-did="{{ d.id }}">
   {% if links.discord or links.telegram %}

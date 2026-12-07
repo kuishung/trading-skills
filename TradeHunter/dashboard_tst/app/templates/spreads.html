@@ -4,7 +4,8 @@
 {% block content %}
 {# Options > Spread: the bull put spread screener. Results load lazily, and the
    same failure reporting as Portfolio: if the request dies, the page says so. #}
-<div class="max-w-[1500px]">
+{# v4.307 (MOBILE_DESIGN.md §4): the cap only where it means something - a phone takes the full width #}
+<div class="max-w-full lg:max-w-[1500px]">
   <div id="spBoard" hx-get="/spreads/list" hx-trigger="load" hx-swap="innerHTML">
     <div class="text-xs text-slate-500 py-8 text-center">Loading the screen&hellip;
       <span id="spBoardWait" class="text-slate-600"></span></div>

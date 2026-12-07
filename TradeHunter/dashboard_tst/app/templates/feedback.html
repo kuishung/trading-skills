@@ -1,14 +1,16 @@
 {% extends "base.html" %}
 {% block title %}Feedback &middot; TradeHunter{% endblock %}
 {% block content %}
+{# v4.307 (mobile): inputs 16 px under sm (no zoom on focus), the name / time row wraps, the moderator's
+   delete gets a thumb-sized hit area, long words in a comment break instead of overflowing. #}
 <h1 class="text-2xl font-semibold mb-1">Development feedback</h1>
 <p class="text-slate-400 mb-6 text-sm">Comment on the build as it goes &mdash; everyone here sees the thread.</p>
 
 <form method="post" action="/feedback" class="mb-8 space-y-2">
   <input name="topic" type="text" placeholder="Topic (optional) e.g. 'MATP board', 'login'"
-         class="w-full rounded bg-slate-900 border border-slate-700 px-3 py-2 text-sm focus:border-emerald-500 outline-none">
+         class="w-full rounded bg-slate-900 border border-slate-700 px-3 py-2 text-base sm:text-sm focus:border-emerald-500 outline-none">
   <textarea name="body" rows="3" required placeholder="Your comment..."
-            class="w-full rounded bg-slate-900 border border-slate-700 px-3 py-2 text-sm focus:border-emerald-500 outline-none"></textarea>
+            class="w-full rounded bg-slate-900 border border-slate-700 px-3 py-2 text-base sm:text-sm focus:border-emerald-500 outline-none"></textarea>
   <div class="text-right">
     <button class="rounded bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-sm font-medium">Post</button>
   </div>
@@ -18,19 +20,19 @@
 <ul class="space-y-3">
   {% for it in items %}
   <li class="rounded-lg border border-slate-800 p-3">
-    <div class="flex items-center justify-between text-xs text-slate-500 mb-1">
+    <div class="flex flex-wrap items-center justify-between gap-x-2 text-xs text-slate-500 mb-1">
       <span class="text-slate-300 font-medium">{{ it.user.display_name if it.user else "?" }}</span>
       <span class="flex items-center gap-2">
         <span>{{ it.created_at.strftime("%Y-%m-%d %H:%M") if it.created_at else "" }} UTC</span>
         {% if user.can_moderate %}
         <form method="post" action="/feedback/{{ it.id }}/delete" class="inline">
-          <button title="Delete (moderator)" class="text-slate-600 hover:text-rose-400">&times;</button>
+          <button title="Delete (moderator)" class="text-slate-600 hover:text-rose-400 px-2 py-1 -my-1 sm:p-0 sm:m-0">&times;</button>
         </form>
         {% endif %}
       </span>
     </div>
-    {% if it.topic %}<div class="text-xs text-emerald-400 mb-1">[{{ it.topic }}]</div>{% endif %}
-    <div class="text-sm whitespace-pre-wrap">{{ it.body }}</div>
+    {% if it.topic %}<div class="text-xs text-emerald-400 mb-1 break-words">[{{ it.topic }}]</div>{% endif %}
+    <div class="text-sm whitespace-pre-wrap break-words">{{ it.body }}</div>
   </li>
   {% endfor %}
 </ul>

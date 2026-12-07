@@ -1,11 +1,15 @@
 {# v4.303 (user: "the discussion page when a button is click, it seems slow ... just like normal chat page"): the
    right-hand pane of the Discussions page - the picked thread's header, its menu and the chat window - as a
    fragment, so picking a thread in the list swaps ONLY this in (GET /discussions/<id>/pane) instead of reloading
-   the page. Context: user, sel, kind, status, setup_chart_url, kind_labels, subject_url_of, chat. #}
+   the page. Context: user, sel, kind, status, setup_chart_url, kind_labels, subject_url_of, chat.
+   v4.307 (mobile): below lg the pane is shown alone (discussions.html), so its header carries a "← Discussions"
+   row back to the list (lg:hidden), and the header row wraps so the Chart button and the ⋮ menu always fit. #}
 {% set PAL = ['#e17076', '#7bc862', '#e5ca77', '#65aadd', '#a695e7', '#ee7aae', '#6ec9cb', '#faa774'] %}   {# the avatar colours, as the page defines them #}
       {% if sel %}
       {% set sav = (sel.ref|upper)[:4] if sel.kind == 'company' and sel.ref else (kind_labels[sel.kind] or sel.kind or '?')[:1]|upper %}
-      <div class="px-4 py-2 border-b border-slate-800 flex items-center gap-3 shrink-0">
+      <div class="px-3 lg:px-4 py-2 border-b border-slate-800 flex flex-wrap items-center gap-x-3 gap-y-1 shrink-0">
+        <button type="button" data-dsc-back class="lg:hidden basis-full text-left -mt-0.5 min-h-[40px] text-[13px] text-sky-300 hover:text-sky-200"
+                title="Back to the list of discussions">&larr; Discussions</button>
         <span class="dsh-av" style="background:{{ PAL[sel.id % 8] }}{% if sav|length > 2 %};font-size:11px{% endif %}">{{ sav }}</span>
         <div class="min-w-0 flex-1">
           <h2 class="text-[15px] font-semibold text-slate-100 truncate">{{ sel.title }}</h2>
@@ -25,8 +29,8 @@
         {% endif %}
         {% if user.can_moderate %}
         <details class="dsh-menu relative shrink-0">
-          <summary class="list-none cursor-pointer w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:bg-slate-800/60 hover:text-slate-200 text-xl leading-none" title="More">&#8942;</summary>
-          <div class="absolute right-0 mt-1 w-56 rounded-lg border border-slate-700 bg-slate-900 shadow-xl py-1 z-20 text-[13px]">
+          <summary class="list-none cursor-pointer w-10 h-10 lg:w-8 lg:h-8 rounded-full flex items-center justify-center text-slate-400 hover:bg-slate-800/60 hover:text-slate-200 text-xl leading-none" title="More">&#8942;</summary>
+          <div class="absolute right-0 mt-1 w-56 max-w-[92vw] rounded-lg border border-slate-700 bg-slate-900 shadow-xl py-1 z-20 text-[13px]">
             <button type="button" hx-post="/discussions/{{ sel.id }}/sync" hx-target="#dscbox" hx-swap="innerHTML"
                     onclick="this.closest('details').removeAttribute('open')"
                     class="w-full text-left px-3 py-1.5 text-slate-300 hover:bg-slate-800/70" title="re-read the Discord thread now">Refresh from Discord</button>
