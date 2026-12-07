@@ -193,6 +193,15 @@
       border: 1px solid var(--tv-border-2) !important;
       color: var(--tv-text) !important;
     }
+    /* v4.307 (MOBILE_DESIGN.md §2): the frame on a phone - tables scroll inside the page, touch targets,
+       inputs at 16 px so a phone does not zoom in on focus, a sideways-scroll helper for any page */
+    .th-touch { min-height: 44px; }
+    .th-scroll-x { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
+    @media (max-width: 639.98px) {
+      main table:not(.th-fixed) { display: block; overflow-x: auto; max-width: 100%; white-space: nowrap; }
+      main input:not([type=checkbox]):not([type=radio]), main select, main textarea { font-size: 16px; }
+      header details > div.absolute, main details > div.absolute { max-width: 92vw; }
+    }
     input::placeholder, textarea::placeholder { color: var(--tv-muted); }
     input:focus, select:focus, textarea:focus {
       outline: none;
@@ -368,9 +377,14 @@
         <span class="hidden sm:block leading-none">TradeHunter
           <span class="text-slate-300 text-sm font-semibold">v{{ version }}</span></span>
       </a>
+      {# v4.307 (MOBILE_DESIGN.md §2): below lg the menu lives in the drawer; the ☰ opens it #}
+      <button type="button" id="navOpen" class="lg:hidden shrink-0 rounded-lg p-2 text-slate-300 hover:bg-slate-800/70 hover:text-orange-300 transition"
+              title="Menu" aria-label="Open the menu" aria-controls="navDrawer" aria-expanded="false">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
       {# NB: no overflow-x here — overflow-x:auto would clip the dropdown panels.
          The few grouped items fit without scrolling. #}
-      <nav class="flex items-center gap-1 text-sm min-w-0 flex-wrap">
+      <nav class="hidden lg:flex items-center gap-1 text-sm min-w-0 flex-wrap">
         {% for entry in nav_items %}
         {% if entry.kind == 'group' %}
         {# a grouped category (e.g. Calendar) renders as a dropdown #}
@@ -423,7 +437,7 @@
          represent setting ... User Management / Integration / Data Ingest ... all under the setting logo wheel"):
          the gear beside the theme toggle, admin-only, three entries #}
       {% set gear_on = nav_path.startswith('/admin') or nav_path.startswith('/finviz') %}
-      <details id="settingsGear" class="relative shrink-0">
+      <details id="settingsGear" class="relative shrink-0 hidden lg:block">
         <summary class="cursor-pointer list-none rounded-lg p-1.5 transition flex items-center
                         {% if gear_on %}bg-orange-500/15 text-orange-300{% else %}text-slate-300 hover:bg-slate-800/70 hover:text-orange-300{% endif %}"
                  title="Settings" aria-label="Settings">
@@ -444,7 +458,7 @@
 
       {# dark / light theme toggle — flips <html class="light">, persisted in localStorage #}
       <button type="button" id="themeToggle" title="Toggle dark / light" aria-label="Toggle dark / light theme"
-              class="shrink-0 rounded-lg p-1.5 text-slate-300 hover:bg-slate-800/70 hover:text-orange-300 transition">
+              class="hidden lg:block shrink-0 rounded-lg p-1.5 text-slate-300 hover:bg-slate-800/70 hover:text-orange-300 transition">
         {# sun (shown in light mode) #}
         <svg id="themeIconSun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="hidden">
           <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
@@ -456,7 +470,7 @@
       </button>
 
       {# font-size adjuster — scales the whole rem-based UI via the root font-size #}
-      <div class="flex items-center gap-0.5 shrink-0" title="Adjust text size">
+      <div class="hidden lg:flex items-center gap-0.5 shrink-0" title="Adjust text size">
         <button type="button" data-fs="-1" class="fs-btn w-6 h-6 rounded border border-slate-700 text-slate-400 hover:text-orange-300 hover:border-orange-500 text-xs leading-none">A&minus;</button>
         <button type="button" data-fs="0" class="fs-btn px-1 h-6 rounded border border-slate-700 text-slate-500 hover:text-orange-300 hover:border-orange-500 text-[10px] leading-none" title="Reset">A</button>
         <button type="button" data-fs="1" class="fs-btn w-6 h-6 rounded border border-slate-700 text-slate-400 hover:text-orange-300 hover:border-orange-500 text-sm leading-none">A+</button>
@@ -507,9 +521,69 @@
         </div>
       </details>
     </header>
+
+    {# v4.307 (MOBILE_DESIGN.md §2): the drawer - the whole menu, the profile links, the admin's Settings entries,
+       the theme switch and the text size, Logout. Opened by #navOpen; closed by the backdrop, ✕, Esc or a link. #}
+    <div id="navDrawer" class="fixed inset-0 z-40 hidden lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
+      <div class="absolute inset-0 bg-black/60" data-nav-close></div>
+      <aside class="absolute left-0 top-0 bottom-0 w-72 max-w-[85vw] bg-slate-950 border-r border-slate-800 overflow-y-auto flex flex-col text-[15px]">
+        <div class="flex items-center justify-between px-4 py-3 border-b border-slate-800">
+          <a href="/" class="flex items-center gap-2 font-semibold"><img src="/static/logo.svg" alt="" class="h-6 w-6">TradeHunter <span class="text-slate-500 text-xs font-normal">v{{ version }}</span></a>
+          <button type="button" class="th-touch rounded-lg p-2 text-slate-400 hover:text-orange-300" data-nav-close aria-label="Close the menu">&#10005;</button>
+        </div>
+        <nav class="flex flex-col py-2">
+          {% for entry in nav_items %}
+          {% if entry.kind == 'group' %}
+          <div class="px-4 pt-3 pb-1 text-[11px] uppercase tracking-wide text-slate-500">{{ entry.label }}</div>
+          {% for href, label in entry['items'] %}
+          <a href="{{ href }}" class="th-touch flex items-center px-6 py-2.5 {% if nav_path.startswith(href.split('?')[0]) %}text-orange-300 bg-orange-500/10{% else %}text-slate-200 hover:bg-slate-800/70{% endif %}">{{ label }}</a>
+          {% endfor %}
+          {% else %}
+          <a href="{{ entry.href }}" class="th-touch flex items-center px-4 py-2.5 {% if nav_path.startswith(entry.href) %}text-orange-300 bg-orange-500/10{% else %}text-slate-200 hover:bg-slate-800/70{% endif %}">{{ entry.label }}</a>
+          {% endif %}
+          {% endfor %}
+        </nav>
+        <div class="border-t border-slate-800 py-2">
+          <a href="/me" class="th-touch flex items-center px-4 py-2.5 text-slate-200 hover:bg-slate-800/70">My profile</a>
+          <a href="/profile" class="th-touch flex items-center px-4 py-2.5 text-slate-200 hover:bg-slate-800/70">Profile</a>
+          {% if user.is_admin %}
+          <div class="px-4 pt-3 pb-1 text-[11px] uppercase tracking-wide text-slate-500">Settings</div>
+          {% for href, label in (('/admin', 'User Management'), ('/admin/integrations', 'Integration'), ('/finviz', 'Data Ingest')) %}
+          <a href="{{ href }}" class="th-touch flex items-center px-6 py-2.5 text-slate-200 hover:bg-slate-800/70">{{ label }}</a>
+          {% endfor %}
+          {% endif %}
+        </div>
+        <div class="border-t border-slate-800 px-4 py-3 flex items-center justify-between gap-3">
+          <button type="button" class="th-touch flex items-center gap-2 text-slate-200" onclick="document.getElementById('themeToggle').click()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg> Dark / light
+          </button>
+          <div class="flex items-center gap-1" title="Text size">
+            <button type="button" data-fs="-1" class="fs-btn th-touch w-9 h-9 rounded border border-slate-700 text-slate-300 text-sm">A-</button>
+            <button type="button" data-fs="0" class="fs-btn th-touch px-2 h-9 rounded border border-slate-700 text-slate-400 text-xs">A</button>
+            <button type="button" data-fs="1" class="fs-btn th-touch w-9 h-9 rounded border border-slate-700 text-slate-300 text-base">A+</button>
+          </div>
+        </div>
+        <form method="post" action="/logout" class="border-t border-slate-800 mt-auto">
+          <button class="th-touch w-full text-left px-4 py-3 text-slate-300 hover:text-rose-400 flex items-center gap-2">
+            <svg width="14" height="14" viewBox="0 0 20 20" fill="currentColor"><path d="M3 3h7v2H5v10h5v2H3zM13 6l5 4-5 4v-3H8V9h5z"/></svg> Logout
+          </button>
+        </form>
+      </aside>
+    </div>
+    <script>
+      (function () {
+        var d = document.getElementById('navDrawer'), b = document.getElementById('navOpen');
+        if (!d || !b) return;
+        function open() { d.classList.remove('hidden'); document.body.classList.add('overflow-hidden'); b.setAttribute('aria-expanded', 'true'); }
+        function close() { d.classList.add('hidden'); document.body.classList.remove('overflow-hidden'); b.setAttribute('aria-expanded', 'false'); }
+        b.addEventListener('click', function (e) { e.stopPropagation(); open(); });
+        d.addEventListener('click', function (e) { if (e.target.closest('[data-nav-close], a')) close(); });
+        document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+      })();
+    </script>
     {% endif %}
 
-    <main class="{% block main_class %}flex-1 min-h-0 overflow-y-auto w-full px-4 py-6 max-w-6xl mx-auto{% endblock %}">
+    <main class="{% block main_class %}flex-1 min-h-0 overflow-y-auto w-full px-3 sm:px-4 py-4 sm:py-6 max-w-6xl mx-auto{% endblock %}">
       {% block content %}{% endblock %}
     </main>
   </div>
