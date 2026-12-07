@@ -9,12 +9,15 @@
 
    Usage:  {% import "_cal_controls.html" as C %}
            {{ C.datenav(url, anchor, today, prev_day, next_day) }}
-           {{ C.pill(url(imp='high'), 'High only', imp == 'high') }} #}
+           {{ C.pill(url(imp='high'), 'High only', imp == 'high') }}
+
+   v4.307 (mobile): below sm every control is at least 40 px tall (a thumb, not a cursor) and
+   the month grid scrolls sideways with each day at least 48 px wide; sm and up are unchanged. #}
 
 {% macro pill(href, label, active, title="") -%}
 <button type="button" hx-get="{{ href }}" hx-target="#calPanel" hx-swap="innerHTML"
         {% if title %}title="{{ title }}"{% endif %}
-        class="text-[12px] px-2 py-1 rounded border transition whitespace-nowrap
+        class="text-[12px] px-2 py-1 min-h-[40px] sm:min-h-0 rounded border transition whitespace-nowrap
                {% if active %}border-emerald-500/60 bg-emerald-500/15 text-emerald-300
                {% else %}border-slate-700 text-slate-400 hover:text-slate-200 hover:border-slate-600{% endif %}">{{ label }}</button>
 {%- endmacro %}
@@ -28,7 +31,7 @@
 {% macro step(href, glyph, title) -%}
 <button type="button" hx-get="{{ href }}" hx-target="#calPanel" hx-swap="innerHTML"
         title="{{ title }}" aria-label="{{ title }}"
-        class="w-6 h-6 rounded border border-slate-700 text-slate-400 leading-none
+        class="w-10 h-10 sm:w-6 sm:h-6 rounded border border-slate-700 text-slate-400 leading-none
                hover:text-slate-200 hover:border-slate-600 transition">{{ glyph }}</button>
 {%- endmacro %}
 
@@ -39,7 +42,7 @@
   {{ step(url(day=next_day), "›", "Next month") }}
   <button type="button" hx-get="{{ url(day=today.isoformat()) }}" hx-target="#calPanel" hx-swap="innerHTML"
           title="Jump to today (US market date)"
-          class="text-[11px] px-2 py-1 rounded border border-slate-700 text-slate-400
+          class="text-[11px] px-2 py-1 min-h-[40px] sm:min-h-0 rounded border border-slate-700 text-slate-400
                  hover:text-slate-200 hover:border-slate-600 transition">Today</button>
   <span class="text-base text-slate-200 font-medium ml-1 whitespace-nowrap">{{ anchor.strftime("%B %Y") }}</span>
 </div>
@@ -58,15 +61,17 @@
        ...cell contents for one day...
      {% endcall %}                                                            #}
 {% macro monthgrid(weeks, by_date, today, url, month, cell_href=None, sel=None, counts=None) -%}
-<div class="p-2">
+{# v4.307: th-scroll-x + a minimum width = a sideways strip on a phone (7 x 48 px + gaps), never squeezed cells #}
+<div class="p-1 sm:p-2 th-scroll-x">
+ <div class="min-w-[22.5rem] sm:min-w-0">
   {# weekday strip — Mon-first, like the rest of the app's week ranges #}
-  <div class="grid grid-cols-7 gap-1 mb-1">
+  <div class="grid grid-cols-7 gap-0.5 sm:gap-1 mb-1">
     {% for wd in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] %}
     <div class="text-[11px] uppercase tracking-wide text-slate-600 text-center">{{ wd }}</div>
     {% endfor %}
   </div>
   {% for week in weeks %}
-  <div class="grid grid-cols-7 gap-1 mb-1">
+  <div class="grid grid-cols-7 gap-0.5 sm:gap-1 mb-1">
     {% for d in week %}
     {% set items = by_date.get(d) or [] %}
     {% set outside = d.month != month %}
@@ -75,7 +80,7 @@
     {# SELECTED day gets the ring; TODAY gets the filled date badge. Two different
        states, so they must not share a colour — a selected day that looks like
        today would make the grid lie about the date. #}
-    <div class="rounded border p-1 flex flex-col gap-0.5 min-h-[8rem] overflow-hidden
+    <div class="rounded border p-1 flex flex-col gap-0.5 min-w-[48px] min-h-[3.75rem] sm:min-w-0 sm:min-h-[8rem] overflow-hidden
                 {% if sel and d == sel %}border-emerald-500 bg-orange-500/15
                 {% elif outside %}border-slate-800 bg-slate-900/40 opacity-40
                 {% elif d.weekday() >= 5 %}border-slate-800 bg-slate-950/40
@@ -89,13 +94,15 @@
                                           flex items-center justify-center shrink-0
                        {% else %}rounded px-1 py-0.5 text-slate-400 hover:text-slate-100{% endif %}"
                 >{{ d.day }}</button>
-        {% if n %}<span class="text-[11px] text-slate-600 tabular-nums">{{ n }}</span>{% endif %}
+        {# below sm the cell shows its counts as coloured badges instead (the caller's body) #}
+        {% if n %}<span class="hidden sm:inline text-[11px] text-slate-600 tabular-nums">{{ n }}</span>{% endif %}
       </div>
       {{ caller(d, items) }}
     </div>
     {% endfor %}
   </div>
   {% endfor %}
+ </div>
 </div>
 {%- endmacro %}
 
@@ -104,15 +111,16 @@
 {% if n > 0 %}
 <button type="button" hx-get="{{ href if href else url(day=d.isoformat()) }}"
         hx-target="#calPanel" hx-swap="innerHTML"
-        class="text-[11px] text-slate-500 hover:text-emerald-300 transition text-left mt-auto shrink-0"
+        class="hidden sm:block text-[11px] text-slate-500 hover:text-emerald-300 transition text-left mt-auto shrink-0"
         >+{{ n }} more</button>
 {% endif %}
 {%- endmacro %}
 
 {# One event pill, Google-Calendar style: a filled bar the width of the cell.
-   `tone` is the source's colour — "econ" (sky) or "earn" (amber). #}
+   `tone` is the source's colour — "econ" (sky) or "earn" (amber).
+   v4.307: hidden below sm - a 48 px phone cell cannot hold a title; the counts badges stand in. #}
 {% macro chip(tone, label, title="", pre=None) -%}
-<div class="rounded px-1.5 py-0.5 text-[12px] leading-tight truncate shrink-0
+<div class="hidden sm:block rounded px-1.5 py-0.5 text-[12px] leading-tight truncate shrink-0
             {% if tone == 'econ' %}bg-sky-500/15 text-sky-300{% else %}bg-amber-500/15 text-amber-300{% endif %}"
      {% if title %}title="{{ title }}"{% endif %}>{% if pre %}<span class="opacity-70 tabular-nums">{{ pre }}</span> {% endif %}{{ label }}</div>
 {%- endmacro %}

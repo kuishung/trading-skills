@@ -5,18 +5,20 @@
 <p class="text-slate-400 text-sm mb-4">Finviz screener filters that feed MATP, the price-data-history &amp; ticker-profile health, the EDGAR filings corpus, Massive's options history, the option calculator lane and the interpolated history.</p>
 
 {# ---------------- tabs ---------------- #}
-<div class="flex gap-1 border-b border-slate-800 mb-5" role="tablist">
-  <button type="button" data-tab="finviz" class="di-tab px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Finviz Filter</button>
-  <button type="button" data-tab="queue" class="di-tab px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">MATP Tickers</button>
-  <button type="button" data-tab="market" class="di-tab px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Market Data</button>
-  <button type="button" data-tab="edgar" class="di-tab px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">EDGAR Filings</button>
-  <button type="button" data-tab="opthist" class="di-tab px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Option History</button>
-  <button type="button" data-tab="optcalc" class="di-tab px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Option Calculator</button>
-  <button type="button" data-tab="cmhist" class="di-tab px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Interpolated history</button>
-  <button type="button" data-tab="logos" class="di-tab px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Ticker Logos</button>
-  <button type="button" data-tab="macro" class="di-tab px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Macro Series</button>
-  <button type="button" data-tab="disc" class="di-tab px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Discussions</button>
-  <button type="button" data-tab="calal" class="di-tab px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Calendar alerts</button>
+{# v4.307 (MOBILE_DESIGN.md §4): on a phone the eleven tabs scroll sideways in one strip (they never wrap), the
+   log tails scroll sideways instead of cutting each line, and the run cards' headers wrap #}
+<div class="flex gap-1 border-b border-slate-800 mb-5 overflow-x-auto th-scroll-x" role="tablist">
+  <button type="button" data-tab="finviz" class="di-tab shrink-0 whitespace-nowrap px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Finviz Filter</button>
+  <button type="button" data-tab="queue" class="di-tab shrink-0 whitespace-nowrap px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">MATP Tickers</button>
+  <button type="button" data-tab="market" class="di-tab shrink-0 whitespace-nowrap px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Market Data</button>
+  <button type="button" data-tab="edgar" class="di-tab shrink-0 whitespace-nowrap px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">EDGAR Filings</button>
+  <button type="button" data-tab="opthist" class="di-tab shrink-0 whitespace-nowrap px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Option History</button>
+  <button type="button" data-tab="optcalc" class="di-tab shrink-0 whitespace-nowrap px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Option Calculator</button>
+  <button type="button" data-tab="cmhist" class="di-tab shrink-0 whitespace-nowrap px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Interpolated history</button>
+  <button type="button" data-tab="logos" class="di-tab shrink-0 whitespace-nowrap px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Ticker Logos</button>
+  <button type="button" data-tab="macro" class="di-tab shrink-0 whitespace-nowrap px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Macro Series</button>
+  <button type="button" data-tab="disc" class="di-tab shrink-0 whitespace-nowrap px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Discussions</button>
+  <button type="button" data-tab="calal" class="di-tab shrink-0 whitespace-nowrap px-3 py-2 text-sm border-b-2 border-transparent text-slate-400">Calendar alerts</button>
 </div>
 
 {# ======================== Discussions (v4.275, DISCUSSIONS_DESIGN.md §4) ========================
@@ -240,8 +242,8 @@
   {% if ingest.log_tail %}
   <div class="mt-3 border-t border-slate-800 pt-2">
     <div class="text-[10px] uppercase tracking-wide text-slate-600 mb-1">Recent ingest log</div>
-    <div class="space-y-0.5 font-mono text-[11px] text-slate-400 max-h-32 overflow-y-auto pr-1">
-      {% for ln in ingest.log_tail %}<div class="truncate">{{ ln }}</div>{% endfor %}
+    <div class="space-y-0.5 font-mono text-[11px] text-slate-400 max-h-32 overflow-y-auto th-scroll-x pr-1">
+      {% for ln in ingest.log_tail %}<div class="whitespace-pre lg:truncate">{{ ln }}</div>{% endfor %}
     </div>
   </div>
   {% endif %}
@@ -293,8 +295,8 @@
   {% for r in pipeline %}
   {% set oc = pbadge.get(r.overall, 'slate') %}
   <li class="rounded-lg border border-slate-800 p-4">
-    <div class="flex items-center justify-between mb-2">
-      <div class="flex items-center gap-2">
+    <div class="flex items-center justify-between flex-wrap gap-2 mb-2">
+      <div class="flex items-center flex-wrap gap-2 min-w-0">
         <span class="inline-block w-2.5 h-2.5 rounded-full bg-{{ ['emerald','amber','rose'][r._tier] }}-500"></span>
         <span class="font-medium text-slate-200">{{ r.run_id or r._file }}</span>
         {% if r.trigger == 'manual' %}<span class="text-[10px] uppercase tracking-wide text-sky-400 border border-sky-800 rounded px-1">manual</span>{% endif %}
@@ -348,8 +350,8 @@
   {% if edgar.rows %}
   <div class="text-[10px] uppercase tracking-wide text-slate-600 mb-1">Needs attention
     <span class="text-slate-700 normal-case">&mdash; gaps first; {{ c.complete }} complete tickers omitted</span></div>
-  <div class="max-h-96 overflow-y-auto pr-1">
-  <table class="w-full text-sm">
+  <div class="max-h-96 overflow-auto pr-1">
+  <table class="th-fixed w-full text-sm">
     <thead class="text-[10px] uppercase tracking-wide text-slate-500 sticky top-0 bg-slate-900">
       <tr>
         <th class="text-left px-2 py-1">Ticker</th>
@@ -387,8 +389,8 @@
   {% if edgar.log_tail %}
   <div class="mt-3 border-t border-slate-800 pt-2">
     <div class="text-[10px] uppercase tracking-wide text-slate-600 mb-1">Recent EDGAR log</div>
-    <div class="space-y-0.5 font-mono text-[11px] text-slate-400 max-h-32 overflow-y-auto pr-1">
-      {% for ln in edgar.log_tail %}<div class="truncate">{{ ln }}</div>{% endfor %}
+    <div class="space-y-0.5 font-mono text-[11px] text-slate-400 max-h-32 overflow-y-auto th-scroll-x pr-1">
+      {% for ln in edgar.log_tail %}<div class="whitespace-pre lg:truncate">{{ ln }}</div>{% endfor %}
     </div>
   </div>
   {% endif %}

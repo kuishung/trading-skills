@@ -23,7 +23,8 @@
   {# Chart | Options tabs. Both live inside the swapped pane, so picking another
      ticker re-renders them together; the JS below re-applies whichever tab was
      active so browsing tickers doesn't bounce you back to the chart. #}
-  <div class="flex items-center gap-1 mb-2 shrink-0">
+  {# v4.307 (mobile): flex-wrap so the three buttons never push past a phone's width #}
+  <div class="flex flex-wrap items-center gap-1 mb-2 shrink-0">
     <button type="button" class="paneTab text-[11px] px-2.5 py-1 rounded border transition border-emerald-500/60 text-emerald-300 bg-emerald-500/10"
             data-tab="chart">Chart</button>
     <button type="button" class="paneTab text-[11px] px-2.5 py-1 rounded border transition border-slate-700 text-slate-400 hover:border-emerald-500 hover:text-emerald-300"

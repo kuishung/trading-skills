@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}IV Rank &middot; TradeHunter{% endblock %}
-{% block main_class %}flex-1 w-full px-4 py-4 overflow-hidden{% endblock %}
+{% block main_class %}flex-1 w-full px-3 sm:px-4 py-4 overflow-y-auto lg:overflow-hidden{% endblock %}
 
 {% block content %}
 {# Options > IV Rank: the member's TWS "High IV Rank" scanner as a watchlist.
@@ -11,6 +11,8 @@
 
    The scan runs on the member's own TWS through the local IBKR bridge; the browser
    calls it and posts the symbols to the server (routes/ivscan.py). #}
+{# v4.307 (MOBILE_DESIGN.md §4): below lg the scan pane comes first and the chart under it, and the page scrolls
+   (main was overflow-hidden at every width; now only from lg, where the two panes fill the window) #}
 <div class="lg:flex lg:gap-4 lg:items-stretch lg:h-[calc(100vh-6rem)]">
 
   <aside class="lg:w-96 lg:shrink-0 flex flex-col gap-2 mb-4 lg:mb-0 lg:h-full lg:min-h-0">

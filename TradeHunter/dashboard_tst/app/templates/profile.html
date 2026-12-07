@@ -7,10 +7,10 @@
 </p>
 
 <form method="get" action="/profile" class="mb-6 flex items-end gap-2">
-  <div>
+  <div class="flex-1 sm:flex-none min-w-0">
     <label class="block text-xs text-slate-500 mb-1">Ticker</label>
     <input name="ticker" value="{{ ticker }}" autofocus placeholder="e.g. NVDA"
-           class="rounded bg-slate-900 border border-slate-700 px-3 py-2 text-sm uppercase focus:border-emerald-500 outline-none">
+           class="w-full sm:w-auto rounded bg-slate-900 border border-slate-700 px-3 py-2 text-sm uppercase focus:border-emerald-500 outline-none">
   </div>
   <button class="rounded bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-sm font-medium">Look up</button>
 </form>
@@ -27,8 +27,9 @@
 {% elif prof %}
 {% set tc = {'Uptrend':'emerald','Downtrend':'rose','Sideways':'amber','Unknown':'slate'} %}
 <div class="rounded-lg border border-slate-800 p-4">
-  <div class="flex items-center justify-between mb-4">
-    <div class="flex items-center gap-3">
+  {# v4.307 (mobile): the ticker line and its chips wrap on a phone #}
+  <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
       <span class="text-xl font-semibold">{{ prof.ticker }}</span>
       <span class="text-slate-400">${{ prof.price }}</span>
       <span class="text-xs px-2 py-0.5 rounded bg-{{ tc.get(prof.trend_state,'slate') }}-900/40 text-{{ tc.get(prof.trend_state,'slate') }}-300 border border-{{ tc.get(prof.trend_state,'slate') }}-800">daily {{ prof.trend_state }}</span>

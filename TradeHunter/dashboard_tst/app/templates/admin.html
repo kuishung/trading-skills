@@ -2,6 +2,9 @@
 {% block title %}Admin &middot; TradeHunter{% endblock %}
 {% block content %}
 {# v4.193: the Settings gear's first page - "User Management"; the Integrations card moved to /admin/integrations #}
+{# v4.307 (MOBILE_DESIGN.md §4): on a phone the two user tables scroll sideways (base.html's rule under sm), the menu
+   grants open in the row instead of floating (a floating panel would be clipped by the scrolling table), the
+   Create-member fields stack full width and the bot buttons wrap #}
 <h1 class="text-2xl font-semibold mb-4">User Management
   <span class="text-xs text-slate-500">(auth: {{ auth_mode }})</span></h1>
 
@@ -90,9 +93,9 @@
           <details class="relative inline-block">
             <summary class="cursor-pointer select-none text-xs text-sky-400 hover:text-sky-300">{{ menu_allowed[u.id]|length }}/{{ menus|length }} &#9662;</summary>
             <form method="post" action="/admin/users/{{ u.id }}/menus"
-                  class="absolute z-20 mt-1 p-2 rounded-lg border border-slate-700 bg-slate-900 shadow-xl w-48">
+                  class="static sm:absolute z-20 mt-1 p-2 rounded-lg border border-slate-700 bg-slate-900 shadow-xl w-48 whitespace-normal">
               {% for key, label, group, href in menus %}
-              <label class="flex items-center gap-2 text-xs py-0.5">
+              <label class="flex items-center gap-2 text-xs py-1 sm:py-0.5">
                 <input type="checkbox" name="keys" value="{{ key }}" class="accent-sky-500"
                        {% if key in menu_allowed[u.id] %}checked{% endif %}>
                 {{ label }}{% if group %} <span class="text-slate-500">&middot; {{ group }}</span>{% endif %}
@@ -126,17 +129,17 @@
   <h3 class="text-sm font-medium mb-2 text-slate-300">Create member</h3>
   <form method="post" action="/admin/users" class="flex flex-wrap gap-2 items-end">
     <input name="email" type="email" placeholder="Email" required
-           class="rounded bg-slate-900 border border-slate-700 px-3 py-2 text-sm">
+           class="w-full sm:w-auto rounded bg-slate-900 border border-slate-700 px-3 py-2 text-base sm:text-sm">
     <input name="display_name" type="text" placeholder="Name"
-           class="rounded bg-slate-900 border border-slate-700 px-3 py-2 text-sm">
+           class="w-full sm:w-auto rounded bg-slate-900 border border-slate-700 px-3 py-2 text-base sm:text-sm">
     <input name="password" type="text" placeholder="Initial password" required
-           class="rounded bg-slate-900 border border-slate-700 px-3 py-2 text-sm">
-    <select name="role" class="rounded bg-slate-900 border border-slate-700 px-3 py-2 text-sm">
+           class="w-full sm:w-auto rounded bg-slate-900 border border-slate-700 px-3 py-2 text-base sm:text-sm">
+    <select name="role" class="w-full sm:w-auto rounded bg-slate-900 border border-slate-700 px-3 py-2 text-base sm:text-sm">
       <option value="member">Member</option>
       <option value="moderator">Moderator</option>
       <option value="admin">Administrator</option>
     </select>
-    <button class="rounded bg-emerald-600 hover:bg-emerald-500 px-3 py-2 text-sm font-medium">Create</button>
+    <button class="w-full sm:w-auto rounded bg-emerald-600 hover:bg-emerald-500 px-3 py-2 text-sm font-medium">Create</button>
   </form>
   {% endif %}
 </section>
@@ -147,7 +150,7 @@
     Control plane only. This process never holds broker credentials or submits orders &mdash;
     it relays signals to the trusted-side execution plane (not wired yet).
   </p>
-  <div class="flex gap-2">
+  <div class="flex flex-wrap gap-2">
     {% for action in ["enable", "disable", "arm", "disarm", "status"] %}
     <button hx-post="/admin/bot/{{ action }}" hx-swap="none"
             class="rounded border border-slate-700 hover:border-emerald-600 px-3 py-1.5 text-sm capitalize">{{ action }}</button>

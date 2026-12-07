@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ symbol }} {{ strike }} call &middot; Reward / risk &middot; TradeHunter{% endblock %}
-{% block main_class %}flex-1 w-full px-4 py-3 overflow-y-auto{% endblock %}
+{% block main_class %}flex-1 w-full px-3 sm:px-4 py-3 overflow-y-auto{% endblock %}
 
 {% block content %}
 {# v4.269: one call's Reward / risk WORKING on its own chromeless page, opened in a window by a click on an
@@ -21,6 +21,8 @@
   .rr-frac .eq { font-size: 22px; color: #94a3b8; grid-row: span 2; }
   .rr-frac .res { grid-row: span 2; }
   .rr-pos { color: #34d399; } .rr-neg { color: #fb7185; }
+  /* v4.307 (MOBILE_DESIGN.md §4): on a phone the figure grids go one per line under sm, the header buttons wrap and
+     the fraction keeps its sideways scroll (it is wider than a phone) */
   .rr-tag { display: inline-block; font-size: 11px; padding: .1rem .45rem; border-radius: 9999px; border: 1px solid rgba(100,116,139,.6); color: #94a3b8; }
 </style>
 
@@ -38,7 +40,7 @@
         {% endif %}
       </div>
     </div>
-    <div class="flex items-center gap-2 text-[12px]">
+    <div class="flex items-center gap-2 flex-wrap text-[12px]">
       <a href="{{ history_url }}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded border border-slate-700 text-slate-300 hover:text-white hover:border-slate-500">Contract history &#8599;</a>
       <button type="button" onclick="window.close()" class="px-2.5 py-1 rounded border border-slate-700 text-slate-400 hover:text-slate-200">Close</button>
     </div>
@@ -51,7 +53,7 @@
   {# the inputs #}
   <section class="rr-card px-4 py-3">
     <div class="text-[11px] uppercase tracking-wide text-slate-500 mb-2">Inputs</div>
-    <div class="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-1.5 text-[13px]">
+    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-1.5 text-[13px]">
       <div><span class="rr-k">Entry price (stock)</span><br><span class="rr-v">{{ m2(w.entry) }}</span> <span class="rr-tag">{{ 'your entry' if w.entry_src == 'user' else 'last price' }}</span></div>
       <div><span class="rr-k">Target price</span><br><span class="rr-v">{{ m2(w.target) }}</span> <span class="text-slate-500">({{ '%+.1f'|format((w.target - w.entry) / w.entry * 100) }}%)</span></div>
       <div><span class="rr-k">Worst-case price</span><br><span class="rr-v">{{ m2(w.worst) }}</span> <span class="text-slate-500">({{ '%+.1f'|format((w.worst - w.entry) / w.entry * 100) }}%)</span></div>
@@ -92,7 +94,7 @@
         <div class="den rr-v {{ 'rr-neg' if w.risk > 0 else 'rr-pos' }}">{{ m2(w.risk) }}</div>
       </div>
     </div>
-    <div class="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-1.5 text-[13px] mt-4">
+    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-1.5 text-[13px] mt-4">
       <div><span class="rr-k">Reward</span><br><span class="rr-v">{{ m2(w.reward) }}</span> <span class="text-slate-500">per share, {{ m2(w.reward * 100) }} a contract</span></div>
       <div><span class="rr-k">Risk</span><br><span class="rr-v">{{ m2(w.risk) }}</span> <span class="text-slate-500">per share, {{ m2(w.risk * 100) }} a contract</span></div>
       <div><span class="rr-k">Return on investment</span><br><span class="rr-v">{% if w.roi is none %}-{% else %}{{ '%.0f'|format(w.roi * 100) }}%{% endif %}</span> <span class="text-slate-500">reward / c(entry)</span></div>

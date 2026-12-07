@@ -18,12 +18,14 @@
   </div>
 </div>
 
-<div class="grid lg:grid-cols-4 gap-4">
+{# v4.307 (MOBILE_DESIGN.md §4): one column below lg - the chart workspace first, the rules / readiness / examples
+   column under it; grid-cols-1 (minmax(0,1fr)) so the 600 px chart never widens the column past the phone #}
+<div class="grid grid-cols-1 lg:grid-cols-4 gap-4">
 
   {# ============================= chart workspace (big) ============================= #}
   <section id="chartwrap" data-pattern="{{ p.id }}"
            data-symbol="{{ p.chart_symbol or '' }}" data-tf="{{ p.chart_timeframe or 'daily' }}"
-           class="lg:col-span-3 rounded-lg border border-slate-800 bg-slate-900/40 p-3">
+           class="lg:col-span-3 min-w-0 rounded-lg border border-slate-800 bg-slate-900/40 p-3">
     <div class="flex flex-wrap items-end gap-2 mb-2">
       <div>
         <label class="block text-[11px] text-slate-500 mb-1">Ticker</label>
@@ -42,7 +44,7 @@
       <div class="w-px h-8 bg-slate-700 mx-1"></div>
       {# teaching = adjust the lines directly on the chart (no mode switch) #}
       <button id="drawBtn" class="rounded border border-violet-500/60 text-violet-300 hover:bg-violet-500/10 px-3 py-1.5 text-sm" title="Draw a horizontal resistance + ascending support; Save teaches it as an ascending triangle">&#9651; Draw ascending triangle</button>
-      <span id="drawActions" class="hidden flex items-center gap-2">
+      <span id="drawActions" class="hidden flex flex-wrap items-center gap-2">
         <input id="drawLabel" placeholder="label (optional)" class="w-32 rounded bg-slate-950/60 border border-slate-700 px-2 py-1.5 text-xs focus:border-emerald-500 outline-none">
         <button id="savePosBtn" class="rounded bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-sm font-medium">&#9650; Save positive</button>
         <button id="saveNegBtn" class="rounded border border-rose-500/50 text-rose-300 hover:bg-rose-500/10 px-3 py-1.5 text-sm">&#10007; Reject (counter)</button>
@@ -58,7 +60,7 @@
   </section>
 
   {# ================================ right column ================================ #}
-  <aside class="lg:col-span-1 flex flex-col gap-4">
+  <aside class="lg:col-span-1 min-w-0 flex flex-col gap-4">
 
     {# ---- detector / Find panel (upper right) ---- #}
     <section class="rounded-lg border border-cyan-500/30 bg-cyan-500/5 p-3">

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ title }} &middot; Option setup &middot; TradeHunter{% endblock %}
-{% block main_class %}flex-1 w-full px-4 py-3 overflow-y-auto{% endblock %}
+{% block main_class %}flex-1 w-full px-3 sm:px-4 py-3 overflow-y-auto{% endblock %}
 
 {% block content %}
 {# v4.279: the page a shared option setup's Discord / Telegram link opens (routes/option_studies.py,
@@ -17,6 +17,8 @@
   .os-v { color: #e2e8f0; font-variant-numeric: tabular-nums; } html.light .os-v { color: #0f172a; }
   .os-snap { width: 100%; border-radius: .4rem; border: 1px solid rgba(51,65,85,.9); background: #0b1220; display: block; }
   .os-chat { height: min(70vh, 640px); }
+  /* v4.307 (MOBILE_DESIGN.md §4): on a phone the page is one column - the snapshot, the setup, then the discussion;
+     the setup's figures one per line under sm so a long value never squeezes its neighbour */
 </style>
 
 <div class="max-w-6xl mx-auto space-y-3">
@@ -63,7 +65,7 @@
       {% endif %}
       <section class="os-card px-4 py-3">
         <div class="text-[11px] uppercase tracking-wide text-slate-500 mb-2">The setup</div>
-        <div class="grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-2 text-[13px]">
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-2 text-[13px]">
           {% for k, v in details %}
           <div><span class="os-k">{{ k }}</span><br><span class="os-v">{{ v }}</span></div>
           {% endfor %}

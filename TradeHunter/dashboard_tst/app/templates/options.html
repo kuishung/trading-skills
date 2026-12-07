@@ -409,6 +409,36 @@
                      border-radius: 3px; background: var(--tv-hover); color: var(--tv-accent-tx); cursor: help; }
   .vol-hz { display: flex; flex-wrap: wrap; gap: .15rem .6rem; }
   .vol-pop .vol-pop-work { margin-top: .3rem; line-height: 1.35; }
+  /* v4.307 (MOBILE_DESIGN.md §4; user: "user hardly can use tradehunter in a mobile phone browser"): below lg the left
+     panel (#volAside - the watchlist over the controls) is a BOTTOM SHEET opened by the Controls button; classes only
+     (.vol-sheet + .is-open), the panel never leaves its place in the DOM, so every id and handler keeps working.
+     Desktop (lg and up) is untouched: none of these rules apply there. */
+  .vol-sheet-back { position: fixed; inset: 0; z-index: 30; background: rgba(2,6,23,.55); }
+  @media (max-width: 1023px) {
+    .vol-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 31; height: 82dvh; max-height: 82dvh;
+                 overflow-y: auto; overscroll-behavior: contain; background: var(--tv-panel);
+                 border-top: 1px solid var(--tv-border-2); border-radius: 14px 14px 0 0;
+                 padding: 0 .75rem calc(1rem + env(safe-area-inset-bottom)); box-shadow: 0 -10px 30px rgba(0,0,0,.35);
+                 transform: translateY(105%); visibility: hidden; transition: transform .22s ease, visibility 0s linear .22s; }
+    .vol-sheet.is-open { transform: none; visibility: visible; transition: transform .22s ease; }
+    .vol-sheet > * { flex-shrink: 0; }   /* the sheet scrolls; its panes keep their height */
+    .vol-sheet-bar { position: sticky; top: 0; z-index: 2; background: var(--tv-panel); padding: .3rem 0 .35rem;
+                     border-bottom: 1px solid var(--tv-border); }
+    .vol-sheet-grip { display: block; width: 2.5rem; height: 4px; margin: 0 auto .3rem; border-radius: 9999px; background: var(--tv-border-2); }
+    .vol-sheet input, .vol-sheet select { font-size: 16px; }   /* §3: no zoom-in on focus */
+    /* the hover card (a tap card on a touch screen) never wider than the screen */
+    .vol-pop, #cmPop.vol-pop { max-width: calc(100vw - 8px); }
+    /* the Option Finder: the range / chart buttons in a wrapped row above a full-width track; the three handle
+       labels on three rows (Worst, Entry, Target) so they never sit on top of each other (ofbSpread keeps them in) */
+    .of-bar { flex-direction: column; align-items: stretch; padding: .35rem .5rem; }
+    .of-bar-range { flex-direction: row; flex-wrap: wrap; gap: 4px; }
+    .of-bar-range button { padding: .25rem .55rem; font-size: 11px; line-height: 1.4; }
+    .of-bar-track { flex: none; margin: 2.55rem 1.8rem .2rem; }
+    .of-bar-h.of-bar-worst span { top: -2.5rem; }
+    .of-bar-h.of-bar-entry span { top: -1.28rem; }
+    #ofChart { height: 340px !important; }   /* the finder chart: full width, at least 320 px tall on a phone */
+    .of-share-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
 </style>
 
 <div id="optPage" class="flex flex-col min-h-0 flex-1 space-y-2" data-mode="{{ mode }}">
@@ -448,7 +478,7 @@
     </div>
     <div id="chMsg" class="hidden rounded border border-slate-700 px-3 py-2 text-xs text-slate-300"></div>
     <div id="chWrap" class="hidden scr-wrap rounded-lg border border-slate-800 overflow-auto">
-      <table id="chTable" class="scr-table min-w-full text-xs"><thead></thead><tbody></tbody></table>
+      <table id="chTable" class="scr-table th-fixed min-w-full text-xs"><thead></thead><tbody></tbody></table>
     </div>
   </section>
 
@@ -467,13 +497,29 @@
      on wide screens - the right panel takes only the table's width (it still scrolls inside
      when the table is wider than the space), so panel + table sit together in the middle #}
   <div class="flex flex-col lg:flex-row lg:items-stretch lg:justify-center gap-3 min-h-0 flex-1">
+  {# v4.307 (MOBILE_DESIGN.md §4): on a phone the title and a Controls button head the page; the button slides the
+     left panel up as a bottom sheet (the script after the panels). lg:hidden - the desktop keeps the side panel. #}
+  <div id="volSheetBar" class="lg:hidden shrink-0 flex items-center justify-between gap-2">
+    <h1 class="text-sm font-medium text-slate-200 whitespace-nowrap">Volatility surface</h1>
+    <button type="button" id="volSheetOpen" class="th-touch scr-btn rounded px-3" aria-controls="volAside" aria-expanded="false"
+            title="The watchlist and the surface's controls">&#9776; Controls</button>
+  </div>
+  <div id="volSheetBack" class="vol-sheet-back hidden lg:hidden" aria-hidden="true"></div>
   {# v4.165 (user: "in the Vol surface the left side panel i need to add a watchlist and the drop
      down boxes at the left bottom panel. up panel is watchlist and the up and down panel
      adjustable"): the left panel holds two panes - the member's watchlists on top (a click on a
      ticker draws its surface), the controls below - and a drag handle between them (#volSplit)
      sets the split, remembered in localStorage th.vol.split. Phone: a fixed-height list, no handle. #}
-  <aside id="volAside" class="vol-aside shrink-0 flex flex-col gap-2 min-h-0 lg:h-full lg:overflow-hidden">
-    <h1 class="shrink-0 text-sm font-medium text-slate-200 whitespace-nowrap">Volatility surface</h1>
+  <aside id="volAside" class="vol-aside vol-sheet shrink-0 flex flex-col gap-2 min-h-0 lg:h-full lg:overflow-hidden" aria-label="Controls">
+    <h1 class="hidden lg:block shrink-0 text-sm font-medium text-slate-200 whitespace-nowrap">Volatility surface</h1>
+    {# v4.307: the sheet's close bar (phone only) #}
+    <div class="vol-sheet-bar lg:hidden">
+      <span class="vol-sheet-grip" aria-hidden="true"></span>
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-sm font-medium text-slate-200">Controls</span>
+        <button type="button" id="volSheetClose" class="th-touch px-3 text-slate-400 hover:text-slate-200" aria-label="Close the controls">&#10005;</button>
+      </div>
+    </div>
     {# v4.224 (user: "give me a ranking list and when I click the list the selected will be overlay in the vol surface"):
        in a window opened from the Option Finder, the ranked calls as a list; a click picks a call (more clicks compare
        several) and the surface then shows only the picked ones, scrolled to and with the hover card open #}
@@ -728,8 +774,8 @@
       <button type="button" id="volXlsx" class="vol-xlsx" title="This surface as an Excel workbook: every contract (expiry, days, strike, call / put, IV, price, last trade) and the IV grid as on screen - the page's settings, every strike (the Hide tick is a view on the page only)">Download Excel</button>
     </div>
     <div id="volMsg" class="hidden rounded border border-slate-700 px-3 py-2 text-xs text-slate-300"></div>
-    <div id="volWrap" class="hidden scr-wrap vol-wrap rounded-lg border border-slate-800 overflow-auto">
-      <table id="volTable" class="vol-grid text-xs"></table>
+    <div id="volWrap" class="hidden scr-wrap vol-wrap th-scroll-x rounded-lg border border-slate-800 overflow-auto">
+      <table id="volTable" class="vol-grid th-fixed text-xs"></table>
     </div>
     <div id="volPop" class="vol-pop hidden" role="tooltip"></div>
   </section>
@@ -766,8 +812,8 @@
       <button type="button" id="cmXlsx" class="vol-xlsx" title="This interpolated surface as an Excel workbook: every strike x horizon (horizon days and date, strike, call / put, IV, price at that IV, the listed expiries it came from) and the IV grids by moneyness and by strike">Download Excel</button>
     </div>
     <div id="cmMsg" class="hidden rounded border border-slate-700 px-3 py-2 text-xs text-slate-300"></div>
-    <div id="cmWrap" class="hidden scr-wrap vol-wrap rounded-lg border border-slate-800 overflow-auto">
-      <table id="cmTable" class="vol-grid text-xs"></table>
+    <div id="cmWrap" class="hidden scr-wrap vol-wrap th-scroll-x rounded-lg border border-slate-800 overflow-auto">
+      <table id="cmTable" class="vol-grid th-fixed text-xs"></table>
     </div>
     <div id="cmPop" class="vol-pop hidden" role="tooltip"></div>
   </section>
@@ -840,10 +886,10 @@
       <label class="scr-check text-[11px]" title="Leaves out the expiries that carry fewer than half as many ranked calls as the fullest one, then every strike that still has a gap - so the chart shows no gaps. The table below keeps every call. Untick to see everything.">
         <input type="checkbox" id="ofClean" checked> Hide thinly listed contracts (no gaps in the chart)
       </label>
-      <div class="scr-wrap of-wrap of-mapwrap rounded-lg border border-slate-800 overflow-auto"><table id="ofMap" class="of-map text-xs"></table></div>
+      <div class="scr-wrap of-wrap of-mapwrap rounded-lg border border-slate-800 overflow-auto"><table id="ofMap" class="of-map th-fixed text-xs"></table></div>
     </div>
-    <div id="ofWrap" class="hidden scr-wrap of-wrap rounded-lg border border-slate-800 overflow-auto">
-      <table id="ofTable" class="of-table text-xs"></table>
+    <div id="ofWrap" class="hidden scr-wrap of-wrap th-scroll-x rounded-lg border border-slate-800 overflow-auto">
+      <table id="ofTable" class="of-table th-fixed text-xs"></table>
     </div>
     <div id="ofMore" class="hidden"></div>
   </section>
@@ -852,6 +898,34 @@
   <div id="volLqPop" class="vol-pop hidden" role="tooltip" style="width:19rem"></div>
   </div>{# /right panel #}
   </div>{# /two panels #}
+  <script>
+  /* v4.307 (MOBILE_DESIGN.md §4): below lg the left panel (#volAside) is a bottom sheet - the Controls button slides it
+     up; the close bar, the backdrop, Esc, a ticker picked from the watchlist or the Ticker box submitted slide it down.
+     Classes only (.is-open on the panel, .hidden on the backdrop): the panel stays where it is in the DOM. */
+  (function () {
+    'use strict';
+    var aside = document.getElementById('volAside'), back = document.getElementById('volSheetBack');
+    var openB = document.getElementById('volSheetOpen'), closeB = document.getElementById('volSheetClose');
+    if (!aside || !back || !openB || !closeB) return;
+    var wide = window.matchMedia('(min-width: 1024px)');
+    function sheet(on) {
+      aside.classList.toggle('is-open', on);
+      back.classList.toggle('hidden', !on);
+      openB.setAttribute('aria-expanded', on ? 'true' : 'false');
+      document.body.classList.toggle('overflow-hidden', on && !wide.matches);
+    }
+    openB.addEventListener('click', function () { sheet(true); });
+    closeB.addEventListener('click', function () { sheet(false); });
+    back.addEventListener('click', function () { sheet(false); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && aside.classList.contains('is-open')) sheet(false); });
+    document.getElementById('volWlList').addEventListener('click', function (e) {
+      if (wide.matches || !e.target.closest) return;
+      if (e.target.closest('.vol-wl-row') && !e.target.closest('.vol-wl-x')) sheet(false);
+    });
+    document.getElementById('volForm').addEventListener('submit', function () { if (!wide.matches) sheet(false); });
+    if (wide.addEventListener) wide.addEventListener('change', function () { if (wide.matches) sheet(false); });
+  })();
+  </script>
 
 {% endif %}
 </div>
@@ -2123,11 +2197,16 @@
       o.w = o.el.offsetWidth; o.c = o.x / 100 * W;
       o.l = Math.max(lo, Math.min(hi - o.w, o.c - o.w / 2));
     });
+    // v4.307: on a phone the three handle labels sit on three rows (the page's CSS) - each is only kept inside the bar
+    var stacked = items.length && items[0].el.closest && items[0].el.closest('.of-bar-h') &&
+                  window.matchMedia && window.matchMedia('(max-width: 1023px)').matches;
+    if (!stacked) {
     items.sort(function (a, b) { return a.c - b.c; });
     for (var i = 1; i < items.length; i++) items[i].l = Math.max(items[i].l, items[i - 1].l + items[i - 1].w + pad);
     var last = items[items.length - 1];
     if (last && last.l + last.w > hi) last.l = hi - last.w;
     for (var j = items.length - 2; j >= 0; j--) items[j].l = Math.min(items[j].l, items[j + 1].l - items[j].w - pad);
+    }
     items.forEach(function (o) { o.el.style.left = (o.l - o.c) + 'px'; });
   }
   function ofbSet(k, price) {            // a handle moved: its box gets the price, the finder re-ranks
@@ -3338,6 +3417,9 @@
     $('volWlList').addEventListener('mousemove', function (e) { if (!$('volLqPop').classList.contains('hidden')) lqPopPlace(e); });
     $('volWlList').addEventListener('mouseleave', lqPopHide);
     $('volWlList').addEventListener('scroll', lqPopHide);
+    // v4.307 (MOBILE_DESIGN.md §3, "hover tooltips also on tap"): on a screen without hover the first tap on a cell
+    // shows its card, a second tap on the same cell opens the page a click opens on a desktop
+    var TAP = {on: !!(window.matchMedia && window.matchMedia('(hover: none)').matches), td: null};
     $('cmTable').addEventListener('mouseover', function (e) {
       var td = e.target.closest ? e.target.closest('td.vol-cell') : null;
       if (!td) { hideCmPop(); return; }
@@ -3355,6 +3437,8 @@
       var td = e.target.closest ? e.target.closest('td.vol-cell') : null;
       var j = CM.last;
       if (!td || !j) return;
+      if (TAP.on && TAP.td !== td) { TAP.td = td; showCmPop(td, e); return; }   // v4.307: the tap card first
+      TAP.td = null;
       hideCmPop();
       var g = cmGrid(j), r = +td.dataset.r, c = +td.dataset.c, k = g.strikes[r];
       if (g.cells[r][c] == null) return;
@@ -3386,6 +3470,8 @@
       var td = e.target.closest ? e.target.closest('td.vol-cell') : null;
       var j = V.last;
       if (!td || !j) return;
+      if (TAP.on && TAP.td !== td) { TAP.td = td; showPop(td, e); return; }      // v4.307: the tap card first
+      TAP.td = null;
       hidePop();
       var k = j.strikes[+td.dataset.r], ex = j.expiries[+td.dataset.c];
       var day = j.source === 'latest' ? ((H.days && H.days.length) ? H.days[0] : null) : j.on;
@@ -3495,7 +3581,7 @@
     var h = '<div class="flex items-baseline justify-between gap-2 mb-1"><b>' + esc(sym) + ' option liquidity</b>' +
             '<span class="lq-chip ' + (LQ_CLS[v.level] || '') + '">' + esc(v.label) + '</span></div>' +
             lqPxLine(sym) +
-            '<table class="lq-tbl"><tr><th class="text-left">Figure</th><th>' + esc(sym) + '</th><th>Fair &ge;</th><th>Liquid &ge;</th></tr>';
+            '<table class="lq-tbl th-fixed"><tr><th class="text-left">Figure</th><th>' + esc(sym) + '</th><th>Fair &ge;</th><th>Liquid &ge;</th></tr>';
     (v.figs || []).forEach(function (f) {
       h += '<tr><td class="text-left lq-name">' + esc(f.name) + '</td><td class="' + (LQ_VAL[f.level] || '') + '">' + esc(f.value_text) +
            '</td><td class="lq-line">' + esc(f.fair_text) + '</td><td class="lq-line">' + esc(f.liquid_text) + '</td></tr>';

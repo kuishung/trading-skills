@@ -2,7 +2,10 @@
 {% block title %}Integration &middot; TradeHunter{% endblock %}
 {% block content %}
 {# v4.193 (user: "Integration where discord and telegram will be set here"): the Settings gear's second
-   page. Values saved here win over app\.env on Hermes; a blank keeps what the environment has. #}
+   page. Values saved here win over app\.env on Hermes; a blank keeps what the environment has.
+   v4.307 (mobile): a field is one column on a phone (label, input, "clear", where it comes from) and the sm:
+   three-column grid it always was from sm up; the action rows wrap; ids and errors break instead of overflowing;
+   inputs are 16 px under sm so a phone does not zoom in on focus. #}
 <h1 class="text-2xl font-semibold mb-1">Integration</h1>
 <p class="text-sm text-slate-500 mb-6 max-w-2xl">Where TradeHunter posts. A value saved here is used at once and wins over
   <code class="text-slate-400">app\.env</code> on the server; leave a field blank to keep what the server already has.
@@ -13,25 +16,25 @@
 
 <form method="post" action="/admin/integrations" class="space-y-8 max-w-2xl" autocomplete="off">
   {% macro field(r) %}
-  <div class="grid gap-x-3 gap-y-1 items-center" style="grid-template-columns:12rem 1fr auto">
+  <div class="grid grid-cols-1 sm:grid-cols-[12rem_1fr_auto] gap-x-3 gap-y-1 sm:items-center">
     <label for="f_{{ r.key }}" class="text-sm text-slate-300">{{ r.label }}</label>
     {% if r.secret %}
     <input id="f_{{ r.key }}" name="{{ r.key }}" type="password" autocomplete="new-password"
-           class="rounded bg-slate-950/60 border border-slate-700 px-2 py-1.5 text-sm focus:border-emerald-500 outline-none"
+           class="min-w-0 w-full rounded bg-slate-950/60 border border-slate-700 px-2 py-1.5 text-base sm:text-sm focus:border-emerald-500 outline-none"
            placeholder="{% if r.source == 'none' %}not set{% else %}{{ r.shown }} - leave blank to keep{% endif %}">
     <label class="text-[11px] text-slate-500 whitespace-nowrap flex items-center gap-1" title="Remove the saved value; the server's environment stands in again">
       <input type="checkbox" name="clear" value="{{ r.key }}"> clear</label>
     {% else %}
     <input id="f_{{ r.key }}" name="{{ r.key }}" type="text" value="{{ r.plain }}"
-           class="rounded bg-slate-950/60 border border-slate-700 px-2 py-1.5 text-sm focus:border-emerald-500 outline-none tabular-nums"
+           class="min-w-0 w-full rounded bg-slate-950/60 border border-slate-700 px-2 py-1.5 text-base sm:text-sm focus:border-emerald-500 outline-none tabular-nums"
            placeholder="not set">
-    <span></span>
+    <span class="hidden sm:block"></span>
     {% endif %}
-    <span></span>
-    <span class="text-[11px] {% if r.source == 'saved' %}text-emerald-400{% elif r.source == 'env' %}text-sky-400{% else %}text-slate-600{% endif %}">
+    <span class="hidden sm:block"></span>
+    <span class="text-[11px] break-words {% if r.source == 'saved' %}text-emerald-400{% elif r.source == 'env' %}text-sky-400{% else %}text-slate-600{% endif %}">
       {% if r.source == 'saved' %}saved in the app{% elif r.source == 'env' %}from the server's environment ({{ r.env_name }}){% else %}not set anywhere{% endif %}
     </span>
-    <span></span>
+    <span class="hidden sm:block"></span>
   </div>
   {% endmacro %}
 
@@ -44,8 +47,8 @@
           {% if discord_configured %}<span class="text-emerald-300">Webhook in force.</span>{% else %}<span class="text-amber-300">No webhook yet.</span>{% endif %}
           {% if discord_bot_configured %}<span class="text-emerald-300">Bot in force.</span>{% else %}<span class="text-slate-500">Bot not set.</span>{% endif %}</p>
       </div>
-      <div class="flex items-center gap-3 shrink-0">
-        <span id="discordTestResult" class="text-xs"></span>
+      <div class="flex flex-wrap items-center gap-3 sm:shrink-0 min-w-0">
+        <span id="discordTestResult" class="text-xs break-words min-w-0"></span>
         <button type="button" hx-post="/admin/discord-test" hx-target="#discordTestResult" hx-swap="innerHTML"
                 class="text-xs px-3 py-1.5 rounded border border-slate-700 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 transition">Send test post</button>
       </div>
@@ -61,8 +64,8 @@
           The intraday bot keeps reading the vault's <code class="text-slate-400">telegram.env</code>; a token saved here is used by the web app first.
           {% if telegram_configured %}<span class="text-emerald-300">Bot in force.</span>{% else %}<span class="text-amber-300">No bot token yet.</span>{% endif %}</p>
       </div>
-      <div class="flex items-center gap-3 shrink-0">
-        <span id="telegramTestResult" class="text-xs"></span>
+      <div class="flex flex-wrap items-center gap-3 sm:shrink-0 min-w-0">
+        <span id="telegramTestResult" class="text-xs break-words min-w-0"></span>
         <button type="button" hx-post="/admin/integrations/test/telegram" hx-target="#telegramTestResult" hx-swap="innerHTML"
                 class="text-xs px-3 py-1.5 rounded border border-slate-700 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 transition">Send test message</button>
       </div>
@@ -76,10 +79,10 @@
       {% if seen_groups %}
       <ul class="mt-1.5 space-y-1">
         {% for g in seen_groups %}
-        <li class="flex items-center gap-2">
+        <li class="flex flex-wrap items-center gap-x-2 gap-y-1">
           <button type="button" class="px-2 py-0.5 rounded border border-slate-700 text-slate-300 hover:border-sky-500 hover:text-sky-300"
                   onclick="var f=document.getElementById('f_telegram_group_id'); if(f){f.value='{{ g.id }}'; f.focus();}">Use</button>
-          <span class="tabular-nums text-slate-300">{{ g.id }}</span><span class="text-slate-400">{{ g.title }}</span>
+          <span class="tabular-nums text-slate-300 break-all">{{ g.id }}</span><span class="text-slate-400 break-words min-w-0">{{ g.title }}</span>
           {% if g.is_forum %}<span class="text-emerald-300">topics on</span>{% else %}<span class="text-amber-300">topics off - switch Topics on in the group's settings</span>{% endif %}
         </li>
         {% endfor %}
@@ -128,7 +131,7 @@
       <div>
         <label class="block text-sm text-slate-300 mb-1" for="cal_alerts_time">Send time (HH:MM, MYT)</label>
         <input id="cal_alerts_time" name="cal_alerts_time" type="text" value="{{ cal.time }}" placeholder="20:00" maxlength="5"
-               class="w-28 rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-sm text-slate-100 font-mono">
+               class="w-28 rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-base sm:text-sm text-slate-100 font-mono">
         <p class="text-[11px] text-slate-600 mt-1">20:00 MYT is 07:00 ET in US summer time, 08:00 in winter - before the open, about the day that is about to trade.</p>
       </div>
       {% for f in [("cal_alerts_tg_macro_topic", "Telegram topic id - Macro Events", cal.tg_macro, "telegram"),
@@ -138,12 +141,12 @@
       <div>
         <label class="block text-sm text-slate-300 mb-1" for="{{ f[0] }}">{{ f[1] }}</label>
         <input id="{{ f[0] }}" name="{{ f[0] }}" type="text" value="{{ f[2] }}"
-               class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-sm text-slate-100 font-mono">
+               class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-base sm:text-sm text-slate-100 font-mono">
         <p class="text-[11px] text-slate-600 mt-1">{% if f[3] == 'telegram' %}The topic's message_thread_id in the discussions group - the number in the topic's link (t.me/c/&lt;group&gt;/<b>&lt;this&gt;</b>).{% else %}The channel id (Discord → right-click the channel → Copy Channel ID; a thread id works too).{% endif %}</p>
       </div>
       {% endfor %}
     </div>
-    <div class="mt-4 rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2 text-xs text-slate-400 space-y-1">
+    <div class="mt-4 rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2 text-xs text-slate-400 space-y-1 break-words">
       <p>Last run: <b class="text-slate-200">{{ cal.last_run }}</b>{% if cal.last %} · {{ cal.last }}{% endif %}</p>
       <p>Next: {{ cal.next_due }}{% if cal.state.last_error %} · <span class="text-amber-300">last error: {{ cal.state.last_error }}</span>{% endif %}</p>
       {% if cal.members %}
@@ -155,7 +158,7 @@
       </ul>
       {% else %}<p class="text-slate-600">No member has linked a chat or subscribed yet.</p>{% endif %}
     </div>
-    <div class="mt-3 flex items-center gap-3">
+    <div class="mt-3 flex flex-wrap items-center gap-3">
       <button type="submit" formaction="/admin/cal-alerts/send-test" formmethod="post"
               class="rounded-lg border border-emerald-600/60 hover:border-emerald-400 px-3 py-1.5 text-sm text-emerald-200 transition">Send a test message</button>
       <button type="submit" formaction="/admin/cal-alerts/send-now" formmethod="post"
@@ -164,7 +167,7 @@
     </div>
   </section>
 
-  <div class="flex items-center gap-3">
+  <div class="flex flex-wrap items-center gap-3">
     <button type="submit" class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-sm font-medium text-white transition">Save</button>
     <span class="text-xs text-slate-500">Used at once - no restart. Hermes's <code class="text-slate-400">app\.env</code> is untouched.</span>
   </div>

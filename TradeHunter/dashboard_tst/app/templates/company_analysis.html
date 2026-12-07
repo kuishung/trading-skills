@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_time.html" import localtime %}
 {% block title %}Company Analysis &middot; TradeHunter{% endblock %}
-{% block main_class %}flex-1 min-h-0 overflow-y-auto w-full px-4 py-6 max-w-5xl mx-auto{% endblock %}
+{% block main_class %}flex-1 min-h-0 overflow-y-auto w-full px-3 sm:px-4 py-4 sm:py-6 max-w-5xl mx-auto{% endblock %}
 
 {% block content %}
 <div class="flex flex-col gap-4">
@@ -12,7 +12,8 @@
       <h1 class="text-lg font-semibold text-slate-100">Company Analysis</h1>
       <p class="text-xs text-slate-500">Per-ticker dossier — business model, segments, competition, suppliers &amp; industry KPIs.</p>
     </div>
-    <div class="flex items-center gap-2 flex-wrap">
+    {# v4.307 (mobile): the star + the ticker box take the full width on a phone #}
+    <div class="flex items-center gap-2 flex-wrap w-full sm:w-auto">
       {# Add this ticker to MY watchlist (handler in base.html). Already-starred
          renders in the "on the list" state so the button reflects reality on load. #}
       {% if symbol %}
@@ -23,10 +24,10 @@
         <span class="wl-add-label">{% if is_starred %}&#9733; On My Watchlist{% else %}&#9734; Add to Watchlist{% endif %}</span>
       </button>
       {% endif %}
-      <form method="get" action="/company-analysis" class="flex items-center gap-2">
+      <form method="get" action="/company-analysis" class="flex items-center gap-2 flex-1 sm:flex-none">
         <input name="symbol" id="caTicker" list="caTickerOptions" value="{{ symbol or '' }}"
                placeholder="ticker…" autocomplete="off"
-               class="w-40 rounded bg-slate-950/60 border border-slate-700 px-2 py-1 text-sm uppercase focus:border-emerald-500 outline-none">
+               class="flex-1 min-w-0 sm:flex-none sm:w-40 rounded bg-slate-950/60 border border-slate-700 px-2 py-1 text-sm uppercase focus:border-emerald-500 outline-none">
         <datalist id="caTickerOptions"></datalist>
         <button class="text-xs px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 font-medium">Analyze</button>
       </form>
@@ -52,13 +53,14 @@
 
   {% else %}
     {# ── Tabs: Overview | Financial | Chart | Earnings reports | Company analysis ── #}
-    <div class="flex items-center gap-1 mt-1 border-b border-slate-800 flex-wrap">
-      <button type="button" class="catab text-xs px-3 py-1.5 -mb-px border-b-2 transition" data-tab="overview">Overview</button>
-      <button type="button" class="catab text-xs px-3 py-1.5 -mb-px border-b-2 transition" data-tab="financials">Financial</button>
-      <button type="button" class="catab text-xs px-3 py-1.5 -mb-px border-b-2 transition" data-tab="intrinsic">Intrinsic Value</button>
-      <button type="button" class="catab text-xs px-3 py-1.5 -mb-px border-b-2 transition" data-tab="chart">Chart</button>
-      <button type="button" class="catab text-xs px-3 py-1.5 -mb-px border-b-2 transition" data-tab="earnings">Earnings reports</button>
-      <button type="button" class="catab text-xs px-3 py-1.5 -mb-px border-b-2 transition" data-tab="analysis">Company analysis</button>
+    {# v4.307 (mobile): below lg the six tabs stay on one line and the row scrolls sideways (lg: wraps as before) #}
+    <div class="flex items-center gap-1 mt-1 border-b border-slate-800 flex-nowrap lg:flex-wrap overflow-x-auto overflow-y-hidden lg:overflow-visible whitespace-nowrap">
+      <button type="button" class="catab shrink-0 text-xs px-3 py-1.5 -mb-px border-b-2 transition" data-tab="overview">Overview</button>
+      <button type="button" class="catab shrink-0 text-xs px-3 py-1.5 -mb-px border-b-2 transition" data-tab="financials">Financial</button>
+      <button type="button" class="catab shrink-0 text-xs px-3 py-1.5 -mb-px border-b-2 transition" data-tab="intrinsic">Intrinsic Value</button>
+      <button type="button" class="catab shrink-0 text-xs px-3 py-1.5 -mb-px border-b-2 transition" data-tab="chart">Chart</button>
+      <button type="button" class="catab shrink-0 text-xs px-3 py-1.5 -mb-px border-b-2 transition" data-tab="earnings">Earnings reports</button>
+      <button type="button" class="catab shrink-0 text-xs px-3 py-1.5 -mb-px border-b-2 transition" data-tab="analysis">Company analysis</button>
     </div>
 
     {# ── Overview tab (default) — snapshot, lazy-loaded on first activation ── #}
@@ -108,7 +110,7 @@
     <div id="caTab-earnings" class="ca-tab flex flex-col gap-4 mt-3" style="display:none">
     {# inventory status card #}
     <section class="rounded-lg border border-slate-800 bg-slate-900/40">
-      <div class="flex items-center justify-between gap-2 px-4 py-2 border-b border-slate-800">
+      <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-slate-800">
         <h3 class="text-sm font-medium text-slate-100">Earnings filings <span class="text-[11px] text-slate-500">&middot; EDGAR (SEC 10-Q / 10-K)</span></h3>
         {% if edgar %}
         {% set etier = {0: 'bg-emerald-500/15 text-emerald-300', 1: 'bg-amber-500/15 text-amber-300', 2: 'bg-rose-500/15 text-rose-300'} %}
@@ -170,9 +172,11 @@
     <section class="rounded-lg border border-slate-800 bg-slate-900/40 overflow-hidden">
       <div class="px-4 py-2 border-b border-slate-800 text-sm font-medium text-slate-100">Quarterly reports <span class="text-[11px] text-slate-500">&middot; click a period to read the filing</span></div>
       <div class="flex flex-col lg:flex-row">
-        <div class="lg:w-48 lg:shrink-0 lg:border-r border-slate-800 max-h-52 lg:max-h-[62vh] overflow-y-auto p-2 flex flex-col gap-0.5">
+        {# v4.307 (mobile): below lg the periods are one sideways-scrolling row above the reader, so the report gets
+           the full width and most of the height; the lg: column is unchanged #}
+        <div class="lg:w-48 lg:shrink-0 border-b lg:border-b-0 lg:border-r border-slate-800 lg:max-h-[62vh] overflow-x-auto overflow-y-hidden lg:overflow-x-hidden lg:overflow-y-auto p-2 flex flex-row lg:flex-col gap-1 lg:gap-0.5">
           {% for f in local_filings %}
-          <button type="button" class="ca-report text-left px-2 py-1 rounded hover:bg-emerald-500/10 transition flex items-center justify-between gap-2"
+          <button type="button" class="ca-report shrink-0 text-left px-2 py-1 rounded hover:bg-emerald-500/10 transition flex items-center justify-between gap-2"
                   hx-get="/company-analysis/{{ symbol }}/report?period={{ f.period }}" hx-target="#reportViewer" hx-swap="innerHTML"
                   {% if loop.first %}hx-trigger="load, click"{% endif %}>
             <span class="text-[12px] text-slate-200 tabular-nums">{{ f.period }}</span>
@@ -180,7 +184,7 @@
           </button>
           {% endfor %}
         </div>
-        <div id="reportViewer" class="flex-1 min-w-0 flex flex-col p-3 max-h-[62vh] overflow-hidden">
+        <div id="reportViewer" class="flex-1 min-w-0 flex flex-col p-2 sm:p-3 max-h-[75vh] lg:max-h-[62vh] overflow-hidden">
           <p class="text-xs text-slate-500 m-auto">Loading the latest report&hellip;</p>
         </div>
       </div>
@@ -196,7 +200,7 @@
     <div id="caTab-analysis" class="ca-tab flex flex-col gap-4 mt-3" style="display:none">
     {% for key, label, row in sections %}
     <section class="rounded-lg border border-slate-800 bg-slate-900/40">
-      <div class="flex items-center justify-between gap-2 px-4 py-2 border-b border-slate-800">
+      <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-slate-800">
         <h3 class="text-sm font-medium text-slate-100">{{ label }}</h3>
         <div class="flex items-center gap-2 text-[10px]">
           {% if row and row.source_kind %}

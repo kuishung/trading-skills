@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ symbol }} &middot; Chart &middot; TradeHunter{% endblock %}
-{% block main_class %}flex-1 w-full px-3 py-3 overflow-hidden{% endblock %}
+{% block main_class %}flex-1 w-full px-2 sm:px-3 py-3 overflow-y-auto lg:overflow-hidden{% endblock %}
 
 {% block content %}
 {# A ticker's chart on its own page, opened in a new window from the Sector ETFs
@@ -13,7 +13,9 @@
    below is the viewport less main's own py-3 (1.5rem), so the chart fills the window.
    Full page render, so the chart library loads before the chart script runs
    (the HTMX preload race documented in curated.html does not apply). #}
-<div class="h-[calc(100vh-1.5rem)] min-h-[420px] flex flex-col min-h-0 rounded-xl border border-slate-800 bg-slate-900/40 p-3">
+{# v4.307 (mobile): the fixed window height is lg-only - on a phone the header and toolbar wrap, so the box grows
+   with them and the window scrolls (the chart keeps its own 360px floor) instead of clipping the candles. #}
+<div class="min-h-[420px] lg:h-[calc(100vh-1.5rem)] flex flex-col lg:min-h-0 rounded-xl border border-slate-800 bg-slate-900/40 p-2 sm:p-3">
   {% if symbol %}
   {% include "_sector_chart.html" %}
   {% else %}

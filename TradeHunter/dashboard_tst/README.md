@@ -227,6 +227,29 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-08 - v4.307: every page usable on a phone (MOBILE_DESIGN.md) - the `mobile` branch merged as one change
+
+The user: *"when i view tradehunter in a handphone, the layout is for desktop, user hardly can use tradehunter in a
+mobile phone browser. can you rewrite the whole thing to include a layout for mobile phone view and it will auto
+detect mobile phone or desktop and it will adapt accordingly."* Decided: **all pages before any deploy** (built on the
+`mobile` branch, merged once), **the charts keep their drawing tools on the phone**, and a standing rule in CLAUDE.md
+("Mobile + desktop rule"): every change from now on ships usable on a phone AND a desktop, checked at 375 px and at
+desktop width. `MOBILE_DESIGN.md` is the contract. Layouts adapt by SCREEN WIDTH (Tailwind's breakpoints), never by
+browser sniffing.
+
+- **The frame** (`base.html`): below lg the menu lives in a drawer opened by a ☰ (every entry, My profile, Profile,
+  the admin's Settings entries, the theme switch, the text size, Logout); dropdown panels capped to 92vw; under sm
+  every main table scrolls sideways inside the page and inputs are 16 px (no zoom on focus); `.th-touch` (44 px
+  targets) and `.th-scroll-x` helpers.
+- **Calendar**: the controls wrap into pill rows, the month grid is a sideways-scrolling strip with count badges, the
+  day panel full width below it. **Discussions**: one pane at a time below lg - the list, then the chat full screen
+  with ← back; the composer sticks to the bottom. **Watchlist**: List | Chart tabs below lg, the chart full width
+  with the drawing rail. **Options**: a Controls sheet (the control pane as a bottom sheet), the surface scrolling
+  both ways, the finder table and chart full width. **Macro / Sector / Company / Industry**: the rails as pill strips,
+  charts full width, tables scroll sideways. **My profile, Agent, Settings, Admin, Data Ingest, Patterns, Studies,
+  Curated, Portfolio, IV scan, Spreads, Research**: stacked, tables scroll, no fixed widths.
+- Not in this pass (design §5): a PWA / app shell, offline, touch gestures beyond lightweight-charts' own.
+
 ### 2026-12-04 - v4.306: where to watch a release land - links on every macro event
 
 The user: *"for intraday trader they need to see exactly what happen to market sentiment when it is announced. So in
