@@ -80,7 +80,7 @@ def test_the_page_has_two_side_tabs_and_the_api_answers(engine, user, monkeypatc
         bad = c.get("/sector/api/holdings?symbol=NOPE").json()
     finally:
         app.dependency_overrides.clear()
-    assert html.count('class="sc-tab ') == 2 and "RRG Chart" in html and "Sector Chart" in html
+    assert html.count('class="sc-tab ') == 3 and "RRG Chart" in html and "Sector Chart" in html and "Candles" in html   # v4.308
     assert 'data-tab="rrg" title="RRG Chart" class="sc-tab block px-3 py-3 border-l-2 transition on"' in html
     assert 'data-tab="chart" title="Sector Chart" class="sc-tab block px-3 py-3 border-l-2 border-t border-t-slate-800/60 transition on"' in html2
     assert 'id="scRailBtn"' in html and 'th_sector_rail_folded' in html and "title: e.name" in html       # v4.253 / v4.255

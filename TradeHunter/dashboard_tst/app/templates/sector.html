@@ -49,6 +49,15 @@
           <span class="hidden lg:block text-[13px] text-slate-500">ETFs, performance, holdings</span></span>
       </div>
     </a>
+    {# v4.308 (user: "add a tab for individual candle stick chart with shown in a chart grid auto adjusted based on
+       screen size"): one candlestick chart per fund, in a grid of 1 / 2 / 3 / 4 columns by screen width #}
+    <a href="/sector?tab=candles" data-tab="candles" title="Candles" class="sc-tab block px-3 py-3 border-l-2 border-t border-t-slate-800/60 transition {% if tab == 'candles' %}on{% endif %}">
+      <div class="flex items-center gap-2.5">
+        <span class="sc-ico" style="--c:#f59e0b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v3M7 17v3M5 7h4v10H5zM17 2v4M17 18v4M15 6h4v12h-4z"/></svg></span>
+        <span class="sc-txt min-w-0"><span class="sc-lbl block text-[16px] text-slate-200">Candles</span>
+          <span class="hidden lg:block text-[13px] text-slate-500">one chart per fund, in a grid</span></span>
+      </div>
+    </a>
   </nav>
 
   {# ── the panes ── #}
@@ -75,6 +84,24 @@
     </section>
 
     {# 2. Sector Chart #}
+    {# 3. Candles - v4.308: a candlestick chart per fund in a grid that follows the screen width #}
+    <div id="scPane-candles" class="space-y-3" style="display:{% if tab == 'candles' %}block{% else %}none{% endif %}">
+      <section class="rounded-lg border border-slate-800 bg-slate-900/40">
+        <div class="px-3 sm:px-4 py-2.5 border-b border-slate-800 flex items-center justify-between gap-3 flex-wrap">
+          <div class="flex items-center gap-1.5 text-[12px]">
+            <span class="text-slate-500 mr-1">Range</span>
+            {% for r in ('3M', '6M', '1Y', '2Y') %}
+            <button type="button" data-cdl-range="{{ r }}" class="cdl-rng th-touch lg:min-h-0 px-2.5 py-1 rounded border border-slate-700 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 transition">{{ r }}</button>
+            {% endfor %}
+          </div>
+          <span id="cdlAsOf" class="text-[12px] text-slate-500">daily candles, live from Yahoo</span>
+        </div>
+        <div id="cdlGrid" class="p-2 sm:p-3 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
+          <p id="cdlNote" class="text-[12px] text-slate-500 col-span-full px-1 py-2">Loading the funds&hellip;</p>
+        </div>
+      </section>
+    </div>
+
     <div id="scPane-chart" class="space-y-3" style="display:{% if tab == 'chart' %}block{% else %}none{% endif %}">
 
       {# 2a. the ETF history chart #}
@@ -235,15 +262,84 @@
   function cls(v) { return v == null ? 'sc-nil' : (v > 0 ? 'sc-pos' : (v < 0 ? 'sc-neg' : 'sc-nil')); }
   function money(v) { return v == null ? '-' : (v >= 1000 ? v.toLocaleString(undefined, { maximumFractionDigits: 2 }) : v.toFixed(2)); }
 
-  // ── the two tabs ──
+  // ── the three tabs (v4.308: + Candles) ──
   function setTab(name, push) {
     $('scPane-rrg').style.display = name === 'rrg' ? 'flex' : 'none';
     $('scPane-chart').style.display = name === 'chart' ? 'block' : 'none';
+    $('scPane-candles').style.display = name === 'candles' ? 'block' : 'none';
     document.querySelectorAll('.sc-tab').forEach(function (a) { a.classList.toggle('on', a.dataset.tab === name); });
-    if (push) history.replaceState(null, '', name === 'chart' ? '/sector?tab=chart' : '/sector');
+    if (push) history.replaceState(null, '', name === 'rrg' ? '/sector' : '/sector?tab=' + name);
     if (name === 'chart') { ensureLoaded(); if (chart) { chart.timeScale().fitContent(); tagsSoon(); } }
+    else if (name === 'candles') { candlesLoad(); }
     else window.dispatchEvent(new Event('resize'));
   }
+
+  // ── Candles: one candlestick chart per fund (v4.308) ──
+  // The grid is CSS (1 / 2 / 3 / 4 columns by screen width); each chart sizes itself to its card (autoSize) and
+  // re-fits on a resize. Two years of daily bars come once from /sector/api/candles; the Range pills slice them.
+  var CDL = {loaded: false, funds: [], charts: {}, range: 'MAX'};
+  var CDL_BARS = {'3M': 63, '6M': 126, '1Y': 252, '2Y': 100000};
+  try { CDL.range = localStorage.getItem('th_sector_candles_range') || '6M'; } catch (e) { CDL.range = '6M'; }
+  function cdlTheme() {
+    var light = document.documentElement.classList.contains('light');
+    return {layout: {background: {color: light ? '#ffffff' : '#0b1220'}, textColor: light ? '#475569' : '#94a3b8', fontSize: 10},
+            grid: {vertLines: {color: light ? 'rgba(71,85,105,0.08)' : 'rgba(148,163,184,0.06)'}, horzLines: {color: light ? 'rgba(71,85,105,0.08)' : 'rgba(148,163,184,0.06)'}},
+            rightPriceScale: {borderColor: 'rgba(148,163,184,0.2)'}, timeScale: {borderColor: 'rgba(148,163,184,0.2)', timeVisible: false}};
+  }
+  function cdlSlice(bars) { var n = CDL_BARS[CDL.range] || 126; return bars.length > n ? bars.slice(bars.length - n) : bars; }
+  function cdlPaintRange() {
+    document.querySelectorAll('.cdl-rng').forEach(function (b) {
+      var on = b.dataset.cdlRange === CDL.range;
+      b.classList.toggle('border-emerald-500', on); b.classList.toggle('text-emerald-300', on); b.classList.toggle('bg-emerald-500/10', on);
+    });
+  }
+  function cdlCard(f) {
+    var chg = f.change_pct, up = chg != null && chg >= 0;
+    var card = document.createElement('div');
+    card.className = 'rounded-lg border border-slate-800 bg-slate-950/40 overflow-hidden';
+    card.innerHTML =
+      '<div class="flex items-center gap-2 px-2.5 py-1.5 border-b border-slate-800/70 text-[12px]">' +
+        (window.tkLogo ? tkLogo(f.symbol, 18) : '') +
+        '<b class="text-slate-100 text-[13px]" style="color:' + f.color + '">' + f.symbol + '</b>' +
+        '<span class="text-slate-500 truncate min-w-0 flex-1" title="' + f.name.replace(/"/g, '&quot;') + '">' + f.name + '</span>' +
+        (f.last != null ? '<span class="tabular-nums text-slate-200">' + money(f.last) + '</span>' : '') +
+        (chg != null ? '<span class="tabular-nums px-1.5 rounded ' + (up ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300') + '">' + (up ? '+' : '') + chg.toFixed(2) + '%</span>' : '') +
+        '<a href="/sector/chart-window?symbol=' + encodeURIComponent(f.symbol) + '" target="_blank" rel="noopener" class="th-touch lg:min-h-0 flex items-center text-slate-500 hover:text-emerald-300" title="The full chart, with the drawing tools, in a new window">&#8599;</a>' +
+      '</div>' +
+      '<div class="cdl-chart h-52 sm:h-56" data-sym="' + f.symbol + '"></div>';
+    return card;
+  }
+  function candlesLoad() {
+    if (CDL.loaded) { Object.keys(CDL.charts).forEach(function (s) { try { CDL.charts[s].chart.timeScale().fitContent(); } catch (e) {} }); return; }
+    CDL.loaded = true;
+    cdlPaintRange();
+    fetch('/sector/api/candles', {credentials: 'same-origin'}).then(function (r) { return r.json(); }).then(function (j) {
+      var grid = $('cdlGrid'); grid.innerHTML = '';
+      CDL.funds = (j && j.funds) || [];
+      if (j && j.as_of) $('cdlAsOf').textContent = 'daily candles, live from Yahoo · closes to ' + j.as_of;
+      if (!CDL.funds.length) { grid.innerHTML = '<p class="text-[12px] text-rose-300 col-span-full px-1 py-2">The funds could not be loaded.</p>'; return; }
+      CDL.funds.forEach(function (f) {
+        var card = cdlCard(f); grid.appendChild(card);
+        var el = card.querySelector('.cdl-chart');
+        if (!f.bars.length) { el.innerHTML = '<p class="text-[12px] text-slate-500 p-3">no bars</p>'; return; }
+        var ch = LightweightCharts.createChart(el, Object.assign({autoSize: true, handleScroll: false, handleScale: false,
+                                                                   crosshair: {mode: LightweightCharts.CrosshairMode.Normal}}, cdlTheme()));
+        var s = ch.addCandlestickSeries({upColor: '#26a69a', downColor: '#ef5350', borderVisible: false,   // TradingView's colours (v4.292)
+                                         wickUpColor: '#26a69a', wickDownColor: '#ef5350', priceLineVisible: false, lastValueVisible: true});
+        s.setData(cdlSlice(f.bars)); ch.timeScale().fitContent();
+        CDL.charts[f.symbol] = {chart: ch, series: s, el: el};
+      });
+    }).catch(function () { $('cdlGrid').innerHTML = '<p class="text-[12px] text-rose-300 col-span-full px-1 py-2">The funds could not be loaded.</p>'; });
+  }
+  document.querySelectorAll('.cdl-rng').forEach(function (b) {
+    b.addEventListener('click', function () {
+      CDL.range = b.dataset.cdlRange; try { localStorage.setItem('th_sector_candles_range', CDL.range); } catch (e) {}
+      cdlPaintRange();
+      CDL.funds.forEach(function (f) { var c = CDL.charts[f.symbol]; if (c) { c.series.setData(cdlSlice(f.bars)); c.chart.timeScale().fitContent(); } });
+    });
+  });
+  document.addEventListener('th:theme', function () { var t = cdlTheme(); Object.keys(CDL.charts).forEach(function (s) { try { CDL.charts[s].chart.applyOptions(t); } catch (e) {} }); });
+  if ({{ 'true' if tab == 'candles' else 'false' }}) candlesLoad();
   document.querySelectorAll('.sc-tab').forEach(function (a) {
     a.addEventListener('click', function (e) { e.preventDefault(); setTab(a.dataset.tab, true); });
   });

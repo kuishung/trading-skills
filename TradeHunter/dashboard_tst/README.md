@@ -227,6 +227,17 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-08 - v4.308: Sector Rotation - a Candles tab, one candlestick chart per fund in a grid that follows the screen
+
+The user: *"in the sector rotation I want to add a tab for individual candle stick chart with shown in a chart grid
+auto adjusted based on screen size"*. A third side tab, **Candles** (`/sector?tab=candles`): a card per fund of the
+Sector Chart (the 11 SPDR sectors + SPY / QQQ) - logo, symbol, name, last close, the day's change, a ↗ to the full
+chart window with the drawing tools - each with a daily candlestick chart in TradingView's colours that sizes
+itself to its card (`autoSize`). The grid is 1 column on a phone, 2 from `sm`, 3 from `xl`, 4 from `2xl`. Range pills
+3M / 6M / 1Y / 2Y slice the two years the page fetched once (`GET /sector/api/candles`, `prices.fetch_daily_ohlc`,
+live from Yahoo through the chart's own cache - never parquet); the choice is remembered per browser; the charts
+follow the dark / light switch. Checked at 375 px and desktop width. Tests: `test_sector_candles`, `test_sector_chart`.
+
 ### 2026-12-08 - v4.307: every page usable on a phone (MOBILE_DESIGN.md) - the `mobile` branch merged as one change
 
 The user: *"when i view tradehunter in a handphone, the layout is for desktop, user hardly can use tradehunter in a

@@ -103,7 +103,7 @@ def sector_home(request: Request, tab: str = "", user: User = Depends(require_us
             for s, n in sc.ETFS]
     return templates.TemplateResponse(
         request, "sector.html",
-        {"user": user, "etfs": etfs, "tab": "chart" if tab == "chart" else "rrg",
+        {"user": user, "etfs": etfs, "tab": tab if tab in ("chart", "candles") else "rrg",   # v4.308: + Candles
          "periods": [{"key": k, "days": n, "group": g} for k, n, g in sc.PERIODS],
          "default_period": sc.DEFAULT_PERIOD, "default_group": sc.DEFAULT_GROUP,
          "ticked": _sector_ticked(user)},
@@ -182,6 +182,48 @@ def sector_holdings_window(request: Request, symbol: str = "", group: str = "",
          "periods": [{"key": k, "days": n, "group": g} for k, n, g in sc.PERIODS],
          "group": group, "default_group": sc.DEFAULT_GROUP},
     )
+
+
+@router.get("/api/candles")
+def api_candles(user: User = Depends(require_user)):
+    """v4.308 (user: "in the sector rotation I want to add a tab for individual candle stick chart with shown in a
+    chart grid auto adjusted based on screen size"): two years of daily candles for every fund of the Sector Chart
+    (the 11 SPDR sectors + SPY / QQQ), fetched LIVE from Yahoo through ``prices.fetch_daily_ohlc`` (the chart's
+    own cache, 2y, so a fund already charted is a cache hit) - never the parquet store (CLAUDE.md: a live view).
+    The page slices 3M / 6M / 1Y / 2Y itself. ``{as_of, funds: [{symbol, name, color, last, change_pct, bars}]}``;
+    a fund whose fetch failed comes with ``bars: []`` so the grid still shows its card."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from ..services import prices
+    from ..services import sector_chart as sc
+
+    def one(sym: str) -> list[dict]:
+        try:
+            rows = prices.fetch_daily_ohlc(sym, rng="2y") or []
+        except Exception:  # noqa: BLE001 - one fund down must not empty the grid
+            return []
+        out = []
+        for b in rows:
+            try:
+                out.append({"time": str(b["time"])[:10], "open": float(b["open"]), "high": float(b["high"]),
+                            "low": float(b["low"]), "close": float(b["close"])})
+            except (KeyError, TypeError, ValueError):
+                continue
+        return out
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        bars = dict(zip(sc.ETF_SYMBOLS, ex.map(one, sc.ETF_SYMBOLS)))
+    funds, as_of = [], None
+    for sym, name in sc.ETFS:
+        rows = bars.get(sym) or []
+        last = rows[-1]["close"] if rows else None
+        prev = rows[-2]["close"] if len(rows) > 1 else None
+        chg = (last - prev) / prev * 100 if (last is not None and prev) else None
+        if rows and (as_of is None or rows[-1]["time"] > as_of):
+            as_of = rows[-1]["time"]
+        funds.append({"symbol": sym, "name": sc.ETF_FULL_NAMES.get(sym, name), "color": sc.ETF_COLORS.get(sym, "#94a3b8"),
+                      "last": last, "change_pct": chg, "bars": rows})
+    return {"ok": True, "as_of": as_of, "funds": funds}
 
 
 @router.get("/api/etfs")
