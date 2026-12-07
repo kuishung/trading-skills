@@ -1033,6 +1033,22 @@ plain lookups with their agreement).
   Not forced (`CLAUDE_CODE_SUBAGENT_MODEL_FORCE` unset), so an explicit model still wins.
 - This CLAUDE.md note is the cross-PC copy: on a PC without the env var, still pass Opus explicitly.
 
+## Mobile + desktop rule (HARD RULE - user, set 2026-12-08)
+
+**Every `dashboard_tst` page and every change to one must be usable on a phone AND on a desktop.** The user
+(2026-12-08): *"when i view tradehunter in a handphone, the layout is for desktop, user hardly can use tradehunter
+in a mobile phone browser ... for future development, make sure you ship this also usable for desktop and mobile."*
+
+- Layouts adapt by SCREEN WIDTH (Tailwind's `sm` / `md` / `lg` breakpoints), never by browser sniffing: one
+  codebase, one URL, a phone turned sideways or a small laptop window gets the fitting layout too.
+- The contract and the patterns (the header drawer, side panes as tabs, dropdowns as bottom sheets, tables that
+  scroll inside the page, charts full width with the drawing rail wrapped, touch-sized controls) live in
+  **`dashboard_tst/MOBILE_DESIGN.md`**. Read it before touching a template.
+- **Definition of done for any template change: checked at phone width (375 px, the built-in browser's "mobile"
+  preset) AND at desktop width before it ships.** A page that only works wide is not finished.
+- The 2026-12-08 mobile pass itself was built on the `mobile` branch and merged as one change (user: "All pages
+  before any deploy").
+
 ## What NOT to do
 
 - Don't add sibling-folder dependencies.
