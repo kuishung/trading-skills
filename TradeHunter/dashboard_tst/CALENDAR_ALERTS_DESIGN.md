@@ -104,6 +104,15 @@ itself). A "Subscribed" button among the controls (`subs=1`) narrows the grid an
 releases and tickers. A note under the panel says where the alerts go ("sent daily at 20:00 MYT to your
 Telegram" or "link a chat on your profile to receive these").
 
+### 6.1 The bell's real state (v4.310)
+
+The user: *"i need the a bell sign to show that the event is actually will be alerted in telegram"*. The page makes
+the worker's three checks (`_alert_state`): the admin's switch, the member's linked channel, the bot. A ticked bell
+is emerald with the channel tag (TG / DC) when the private digest goes out, amber with "!" and the reason when it
+does not; a strip under the date says it in words; a grid cell with a belled event carries a bell of the same
+colour; a "group" chip marks an event that also posts to a shared topic (a Macro Insights release when the Macro
+Events topic is set; a ticker anyone belled when the Earnings topic is set).
+
 ## 7. Visibility (the dashboard and tray rules)
 
 Settings → Integration gets a **Calendar alerts** card: on/off, the time, the four ids, the last run and its

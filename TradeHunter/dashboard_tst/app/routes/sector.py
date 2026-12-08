@@ -186,8 +186,11 @@ def sector_holdings_window(request: Request, symbol: str = "", group: str = "",
     )
 
 
+CANDLE_TF = {"daily": "2y", "weekly": "10y", "monthly": "max"}     # v4.311: the Yahoo range fetched per timeframe
+
+
 @router.get("/api/candles")
-def api_candles(symbols: str = "", user: User = Depends(require_user)):
+def api_candles(symbols: str = "", tf: str = "daily", user: User = Depends(require_user)):
     """v4.308 (user: "in the sector rotation I want to add a tab for individual candle stick chart with shown in a
     chart grid auto adjusted based on screen size"): two years of daily candles for every fund of the Sector Chart
     (the 11 SPDR sectors + SPY / QQQ), fetched LIVE from Yahoo through ``prices.fetch_daily_ohlc`` (the chart's
@@ -198,16 +201,23 @@ def api_candles(symbols: str = "", user: User = Depends(require_user)):
     v4.309 (user: "the XLI chart is not working" - one fund's Yahoo read had failed, so its card said "no bars"
     until the whole page was reloaded): a fund that comes back empty is fetched ONCE MORE after the first pass
     (Yahoo's chart API times out or rate-limits a single request now and then), and ``?symbols=XLI,XLF`` fetches
-    only those funds - the card's "try again" uses it."""
+    only those funds - the card's "try again" uses it.
+
+    v4.311 (user: "i need daily chart, weekly chart and monthly chart with a history to be selectable"):
+    ``?tf=daily|weekly|monthly`` - daily = 2 years of daily bars, weekly = 10 years resampled by ISO week
+    (``prices.to_weekly``), monthly = Yahoo's whole history resampled by calendar month (``prices.to_monthly``);
+    the page slices the history range itself. The response carries ``tf``."""
     import time
     from concurrent.futures import ThreadPoolExecutor
 
     from ..services import prices
     from ..services import sector_chart as sc
 
+    tf = tf if tf in CANDLE_TF else "daily"
+
     def one(sym: str) -> list[dict]:
         try:
-            rows = prices.fetch_daily_ohlc(sym, rng="2y") or []
+            rows = prices.fetch_daily_ohlc(sym, rng=CANDLE_TF[tf]) or []
         except Exception:  # noqa: BLE001 - one fund down must not empty the grid
             return []
         out = []
@@ -217,6 +227,10 @@ def api_candles(symbols: str = "", user: User = Depends(require_user)):
                             "low": float(b["low"]), "close": float(b["close"])})
             except (KeyError, TypeError, ValueError):
                 continue
+        if tf == "weekly":
+            out = prices.to_weekly(out)
+        elif tf == "monthly":
+            out = prices.to_monthly(out)
         return out
 
     want = [s.strip().upper() for s in symbols.split(",") if s.strip()]
@@ -240,7 +254,7 @@ def api_candles(symbols: str = "", user: User = Depends(require_user)):
             as_of = rows[-1]["time"]
         funds.append({"symbol": sym, "name": sc.ETF_FULL_NAMES.get(sym, name), "color": sc.ETF_COLORS.get(sym, "#94a3b8"),
                       "last": last, "change_pct": chg, "bars": rows})
-    return {"ok": True, "as_of": as_of, "funds": funds}
+    return {"ok": True, "as_of": as_of, "tf": tf, "funds": funds}
 
 
 @router.get("/api/etfs")

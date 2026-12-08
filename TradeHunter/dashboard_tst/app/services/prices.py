@@ -96,6 +96,32 @@ def to_weekly(bars: list[dict]) -> list[dict]:
     return out
 
 
+def to_monthly(bars: list[dict]) -> list[dict]:
+    """Daily bars -> monthly bars by calendar month (v4.311, the Multi Chart's Monthly view). ``time`` is the
+    month's FIRST session, as TradingView stamps a monthly candle; the last bar is the month in progress."""
+    out: list[dict] = []
+    key = None
+    for b in bars:
+        try:
+            d = _dt.date.fromisoformat(str(b["time"])[:10])
+        except (KeyError, ValueError):
+            continue
+        k = (d.year, d.month)
+        if k != key:
+            key = k
+            m = dict(b)
+            m.pop("session_frac", None)
+            out.append(m)
+        else:
+            m = out[-1]
+            m["high"] = max(m["high"], b["high"])
+            m["low"] = min(m["low"], b["low"])
+            m["close"] = b["close"]
+            if b.get("volume") is not None:
+                m["volume"] = (m.get("volume") or 0) + b["volume"]
+    return out
+
+
 def fetch_weekly_ohlc(symbol: str, *, rng: str = "10y") -> list[dict]:
     """Weekly candles for the chart's W view (user, 2026-09-19: "in the chart i need
     to be able to view the weekly chart"). Resampled from a long DAILY fetch rather

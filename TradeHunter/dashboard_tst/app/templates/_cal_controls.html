@@ -60,7 +60,9 @@
      {% call(d, items) C.monthgrid(weeks, by_date, today, url, anchor.month) %}
        ...cell contents for one day...
      {% endcall %}                                                            #}
-{% macro monthgrid(weeks, by_date, today, url, month, cell_href=None, sel=None, counts=None) -%}
+{# v4.310: ``marks`` = {date: "live" | "held"} - a small bell in the cell's header on a day with a belled event,
+   emerald when the daily digest really goes out, amber when the bell is ticked but nothing is sent yet #}
+{% macro monthgrid(weeks, by_date, today, url, month, cell_href=None, sel=None, counts=None, marks=None) -%}
 {# v4.307: th-scroll-x + a minimum width = a sideways strip on a phone (7 x 48 px + gaps), never squeezed cells #}
 <div class="p-1 sm:p-2 th-scroll-x">
  <div class="min-w-[22.5rem] sm:min-w-0">
@@ -95,7 +97,12 @@
                        {% else %}rounded px-1 py-0.5 text-slate-400 hover:text-slate-100{% endif %}"
                 >{{ d.day }}</button>
         {# below sm the cell shows its counts as coloured badges instead (the caller's body) #}
+        {% set mk = marks.get(d) if marks else none %}
+        <span class="flex items-center gap-1">
+        {% if mk %}<span class="cal-mark leading-none {{ 'text-emerald-300' if mk == 'live' else 'text-amber-300' }}"
+              title="{{ 'A belled event - in your daily digest' if mk == 'live' else 'A belled event - not sent yet (see the day panel)' }}"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span>{% endif %}
         {% if n %}<span class="hidden sm:inline text-[11px] text-slate-600 tabular-nums">{{ n }}</span>{% endif %}
+        </span>
       </div>
       {{ caller(d, items) }}
     </div>

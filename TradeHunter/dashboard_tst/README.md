@@ -227,6 +227,32 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-08 - v4.311: Multi Chart - one zoom for all, a Layout picker with grid icons, Daily / Weekly / Monthly
+
+The user: *"when i zoom a chart, all other chart will be zoomed"*, *"the per row change it to layout and a box
+logo to shown the layout rather than use 1234"*, *"i need daily chart, weekly chart and monthly chart with a
+history to be selectable by user"*. **Mirrored zoom**: a chart's visible range change (wheel, pinch, drag, the
+double-click fit) is set on every other chart, aligned on the LATEST bar so a fund with a shorter history (XLC,
+XLRE) still lines up on the right (`cdlMirror`, a guard against the echo). **Layout**: the Per row pills are a
+Layout picker - Auto, then one icon of 1 / 2 / 3 / 4 boxes. **Candles**: Daily / Weekly / Monthly, each with its
+own History pills (daily 3M-2Y, weekly 1Y-10Y, monthly 5Y-Max) and its own remembered choice; `GET
+/sector/api/candles?tf=` fetches 2 years / 10 years / Yahoo's whole history of daily bars and resamples
+(`prices.to_weekly`, the new `prices.to_monthly`: the month's first session as the stamp, like TradingView).
+Checked at phone and desktop width. Tests: `test_sector_candles`.
+
+### 2026-12-08 - v4.310: Calendar - the bell shows whether the event will REALLY be alerted
+
+The user: *"in the calendar i need the a bell sign to show that the event is actually will be alerted in
+telegram"*. Until now the bell only meant "ticked"; whether a Telegram / Discord message goes out also depends on
+the administrator's switch, the member's link on My profile and the bot being configured - the three checks the
+digest worker makes. `routes/calendar.py::_alert_state` now makes them for the page: a ticked bell is **emerald
+with the channel tag (TG / DC)** when the digest really goes out, **amber with "!"** and the reason in its tooltip
+when it will not; a strip under the date says the same in words (with a link to My profile when nothing is
+linked); every grid cell with a belled event carries a small bell of the same colour (`marks`, through the
+`monthgrid` macro); and a **"group" chip** marks a Macro Insights release or a ticker anyone belled that ALSO
+posts to the shared Macro Events / Earnings topic. The bell script flips colour, tag and tooltip in place.
+Checked at phone and desktop width. Tests: `test_cal_subs`. CALENDAR_ALERTS_DESIGN.md §6.
+
 ### 2026-12-08 - v4.309: Multi Chart - zoomable, 1-4 per row, EMA20 / 50 / 300
 
 The user: *"the candle tab rename it Multi Chart; the chart need to be zoomable; user can set the chart layout to

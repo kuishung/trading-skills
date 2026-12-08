@@ -185,19 +185,62 @@ def _subs_for(db: Session, user: User) -> tuple[set, set]:
         return set(), set()
 
 
-def _alerts_note(user: User) -> str:
-    """One sentence under the day panel: where the member's subscriptions are sent."""
-    try:
-        from ..services import member_links
+_TAGS = {"telegram": "TG", "discord": "DC"}
 
-        chans = member_links.read(user).get("channels") or []
-    except Exception:  # noqa: BLE001
-        chans = []
-    if chans:
-        names = " / ".join(c.capitalize() for c in chans)
-        return (f"Your subscribed releases and tickers are sent to you daily ({names}) - "
-                "the send time is set under Settings → Integration.")
-    return "Link Telegram or Discord on your profile (My profile) to receive your subscribed releases and tickers daily."
+
+def _alert_state(db: Session, user: User) -> dict:
+    """v4.310 (user: "in the calendar i need the a bell sign to show that the event is actually will be alerted in
+    telegram"): whether a belled event REALLY goes out, not just whether it was ticked. The private digest goes
+    out when the administrator's switch is on AND the member linked a channel on My profile AND that bot is
+    configured - the same three checks ``cal_alerts.run_once`` makes. ``live`` + ``channels`` drive the bells
+    (emerald with the channel tag, or amber with the reason), ``note`` is the strip at the top of the day panel,
+    ``topic_macro`` / ``topic_earn`` + ``all_earn`` mark the events that ALSO post to the shared group topics.
+    Never raises - a broken settings read gives "not sent" bells, not a broken page."""
+    st = {"on": False, "time": "", "channels": [], "live": False, "tag": "", "why": "", "note": "", "link_me": False,
+          "t_on": "", "topic_macro": False, "topic_earn": False, "all_earn": set()}
+    try:
+        from ..services import app_settings, cal_alerts, discord, member_links, telegram
+
+        st["on"] = cal_alerts.is_on()
+        st["time"] = cal_alerts.send_time()
+        links = member_links.read(user)
+        wanted = [c for c in ("telegram", "discord") if member_links.wants(user, c)]
+        bot_ok = {"telegram": telegram.configured(), "discord": discord.bot_configured()}
+        st["channels"] = [c for c in wanted if bot_ok.get(c)]
+        st["live"] = bool(st["on"] and st["channels"])
+        names = " / ".join(c.capitalize() for c in st["channels"])
+        if st["live"]:
+            st["tag"] = "·".join(_TAGS[c] for c in st["channels"])
+            st["note"] = f"Your belled releases and tickers are sent to you daily ({names}) at {st['time']} MYT."
+            st["t_on"] = f"In your daily digest - {names} at {st['time']} MYT"
+        else:
+            if not wanted:                      # first what the member can fix themself
+                st["why"] = "Link Telegram or Discord on your profile (My profile) to receive them daily"
+                st["link_me"] = True
+            elif not st["on"]:
+                st["why"] = "the administrator has the daily digest switched off (Settings → Integration)"
+            else:
+                st["why"] = " and ".join(f"the {c.capitalize()} bot is not configured" for c in wanted
+                                         if not bot_ok.get(c)) + " (Settings → Integration)"
+            st["tag"] = "!"
+            st["note"] = "Bells are not sent yet - " + st["why"] + "."
+            st["t_on"] = "Subscribed, but not sent yet: " + st["why"]
+        get = app_settings.get
+        if st["on"]:
+            st["topic_macro"] = bool((get("cal_alerts_tg_macro_topic") and bot_ok["telegram"])
+                                     or (get("cal_alerts_dc_macro_channel") and bot_ok["discord"]))
+            st["topic_earn"] = bool((get("cal_alerts_tg_earn_topic") and bot_ok["telegram"])
+                                    or (get("cal_alerts_dc_earn_channel") and bot_ok["discord"]))
+            if st["topic_earn"]:
+                st["all_earn"] = cal_subs.all_earn_tickers(db)
+        _ = links
+    except Exception as exc:  # noqa: BLE001
+        log.warning("calendar: alert state unreadable: %s", exc)
+        st["why"] = st["why"] or "the alert settings could not be read"
+        st["tag"] = st["tag"] or "!"
+        st["note"] = st["note"] or "Bells are not sent yet - the alert settings could not be read."
+        st["t_on"] = st["t_on"] or "Subscribed, but not sent yet: the alert settings could not be read"
+    return st
 
 
 @router.get("/month/panel", response_class=HTMLResponse)
@@ -256,6 +299,13 @@ def month_panel(
     by_date = {d: {"econ": econ.get(d, []), "earn": earn.get(d, [])}
                for d in {*econ, *earn}}
     counts = {d: len(v["econ"]) + len(v["earn"]) for d, v in by_date.items()}
+    # v4.310: the bell on a grid cell - a day with a belled event; "live" when the digest really goes out
+    al = _alert_state(db, user)
+    marks = {}
+    for d, v in by_date.items():
+        if (any(_title_key(e.get("title")) in subs_econ for e in v["econ"])
+                or any((r.get("symbol") or "").upper() in subs_earn for r in v["earn"])):
+            marks[d] = "live" if al["live"] else "held"
 
     params = {"day": anchor.isoformat(), "sel": sel_d.isoformat(),
               "countries": ",".join(picked), "imp": imp, "cap": cap, "mine": mine, "subs": subs}
@@ -275,7 +325,8 @@ def month_panel(
         "picked": picked, "imp": imp, "cap": cap, "mine": mine,
         # v4.304: the bells + the "Subscribed" filter + where the daily digest goes
         "subs": subs, "subs_econ": subs_econ, "subs_earn": subs_earn,
-        "alerts_note": _alerts_note(user),
+        # v4.310: the real alert state (the bells' colour + tag, the strip, the grid marks, the group chips)
+        "al": al, "marks": marks, "is_macro": ce.is_macro,
         "countries_all": cal.COUNTRIES,
         "importance_filters": IMPORTANCE_FILTERS, "cap_filters": CAP_FILTERS,
         "my_syms": my_syms,

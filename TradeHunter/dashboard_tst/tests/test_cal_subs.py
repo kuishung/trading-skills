@@ -86,6 +86,11 @@ def test_the_subscribe_route_and_the_bells_in_the_panel(engine, db, user, monkey
         assert 'data-kind="econ" data-key="Non Farm Payrolls" aria-pressed="false"' in html
         assert "window.__calBellBound" in html
         assert "Link Telegram or Discord on your profile" in html                    # nothing linked yet
+        # v4.310: nothing linked -> a ticked bell is AMBER with "!" and says why; the grid cell carries an amber bell
+        assert 'data-kind="earn" data-key="NVDA" aria-pressed="true"' in html and 'data-on-class="text-amber-300"' in html
+        assert "Bells are not sent yet - Link Telegram or Discord" in html and 'href="/me"' in html
+        assert html.count('class="cal-mark leading-none text-amber-300"') == 1 and "text-emerald-300\"" not in html.split("cal-mark")[1][:60]
+        assert "cal-grp" not in html                                                   # no shared topic set
         assert "Subscribed</button>" in html and "subs=1" in html
 
         # the "Subscribed" filter: only the ticked release and ticker, and every control keeps subs=1
@@ -104,12 +109,42 @@ def test_the_subscribe_route_and_the_bells_in_the_panel(engine, db, user, monkey
 
 
 def test_the_note_names_the_linked_channels(engine, db, user, monkeypatch):
-    monkeypatch.setattr(cal, "economic_events", lambda s, e, c, m: [])
-    monkeypatch.setattr(cal, "earnings_range", lambda days: [])
+    """v4.310: linked + the admin's switch on + the bot configured = the bells are LIVE (emerald, "TG"), the strip
+    says when, the grid bell is emerald, and a Macro Insights release / a belled ticker carries the "group" chip
+    when the shared topics are set. The switch off = amber bells that say so."""
+    from app.services import app_settings, cal_alerts, telegram
+
+    d = cal.today_et()
+    monkeypatch.setattr(cal, "economic_events", lambda s, e, c, m: [_ev("Inflation Rate YoY", d, 1), _ev("Building Permits", d, 0)])
+    monkeypatch.setattr(cal, "earnings_range", lambda days: [(x, [_earn("NVDA", x), _earn("AAPL", x)] if x == d else []) for x in days])
+    monkeypatch.setattr(telegram, "configured", lambda: True)
+    settings = {"cal_alerts_on": "1", "cal_alerts_time": "07:30", "cal_alerts_tg_macro_topic": "57", "cal_alerts_tg_earn_topic": "58"}
+    monkeypatch.setattr(app_settings, "get", lambda key, default="": settings.get(key, default))
+    monkeypatch.setattr(cal_alerts, "is_on", lambda: settings.get("cal_alerts_on") == "1")
     user.prefs = {"alerts": {"telegram_chat_id": "123", "channels": ["telegram"]}}
     db.commit()
     try:
-        html = _client(engine, user.id).get("/calendar/month/panel").text
-        assert "sent to you daily (Telegram)" in html
+        c = _client(engine, user.id)
+        c.post("/calendar/subscribe", json={"kind": "earn", "key": "NVDA", "on": True})
+        c.post("/calendar/subscribe", json={"kind": "econ", "key": "Building Permits", "on": True})
+        html = c.get(f"/calendar/month/panel?sel={d.isoformat()}").text
+        assert "sent to you daily (Telegram) at 07:30 MYT" in html
+        assert 'data-on-class="text-emerald-300"' in html and 'data-t-on="In your daily digest - Telegram at 07:30 MYT"' in html
+        nvda = html.split('data-key="NVDA"')[1][:900]
+        assert 'aria-pressed="true"' in nvda and '<span class="cal-tag text-[9px] font-semibold tracking-wide">TG</span>' in nvda
+        aapl = html.split('data-key="AAPL"')[1][:900]
+        assert 'aria-pressed="false"' in aapl and 'tracking-wide hidden">TG</span>' in aapl
+        assert html.count('class="cal-mark leading-none text-emerald-300"') == 1
+        # the group chips: the Macro Insights release (Inflation Rate YoY) and the belled ticker, not the others
+        assert html.count("cal-grp") == 2
+        assert "cal-grp" in html.split('data-key="Inflation Rate YoY"')[0][-500:]
+        assert "cal-grp" not in html.split('data-key="Building Permits"')[0][-500:]
+        assert "cal-grp" in html.split('data-key="NVDA"')[0][-700:]
+        assert "cal-grp" not in html.split('data-key="AAPL"')[0][-700:]
+
+        settings["cal_alerts_on"] = "0"                                                # the admin switched it off
+        html = c.get(f"/calendar/month/panel?sel={d.isoformat()}").text
+        assert "the administrator has the daily digest switched off" in html and 'data-on-class="text-amber-300"' in html
+        assert html.count('class="cal-mark leading-none text-amber-300"') == 1 and "cal-grp" not in html
     finally:
         app.dependency_overrides.clear()

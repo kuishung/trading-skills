@@ -24,7 +24,13 @@ def test_the_candles_tab_and_its_grid_of_funds(engine, user, monkeypatch):
     assert "handleScroll: true, handleScale: true" in html and 'data-cdl-cols="auto"' in html and 'data-cdl-cols="4"' in html
     assert "var CDL_EMAS = [{n: 20, color: '#ef4444'}, {n: 50, color: '#22c55e'}, {n: 300, color: '#a855f7'}];" in html
     assert "EMA300" in html
-    assert "cdl-retry" in html and "/sector/api/candles?symbols=" in html                   # v4.309: a failed fund's try again
+    assert "cdl-retry" in html and "&symbols=" in html and "/sector/api/candles?tf=" in html   # v4.309: a failed fund's try again
+    # v4.311: the timeframe, its history ranges, the Layout icons, the mirrored zoom
+    assert 'data-cdl-tf="daily"' in html and 'data-cdl-tf="weekly"' in html and 'data-cdl-tf="monthly"' in html
+    assert 'data-cdl-range="10Y" data-cdl-of="weekly"' in html and 'data-cdl-range="Max" data-cdl-of="monthly"' in html
+    assert ">Layout</span>" in html and ">Per row</span>" not in html and html.count('class="cdl-cols') == 5
+    assert '<rect x="25" y="1" width="6" height="12" rx="1"/>' in html             # the 4-per-row icon's last box
+    assert "subscribeVisibleLogicalRangeChange(function (r) { cdlMirror(f.symbol, r); })" in html
     assert 'id="cdlGrid" class="p-2 sm:p-3 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3"' in html
     assert "if (true) candlesLoad();" in html and 'data-cdl-range="6M"' in html
     assert j["ok"] is True and j["as_of"] == "2026-12-03" and len(j["funds"]) == len(sc.ETFS)
@@ -60,3 +66,37 @@ def test_a_fund_that_failed_once_is_read_again_and_symbols_narrows_the_read(engi
     assert next(f for f in j["funds"] if f["symbol"] == "XLI")["bars"] == BARS
     assert next(f for f in j["funds"] if f["symbol"] == "XLC")["bars"] == []
     assert [f["symbol"] for f in one["funds"]] == ["XLI", "QQQ"] and one["funds"][0]["bars"] == BARS
+
+
+def test_weekly_and_monthly_candles_are_resampled_from_a_longer_daily_read(engine, user, monkeypatch):
+    """v4.311 (the user: "i need daily chart, weekly chart and monthly chart with a history to be selectable"):
+    ``?tf=`` picks the Yahoo range (2y / 10y / max) and resamples the daily bars; an unknown tf is daily."""
+    import datetime as _dt
+
+    seen = {}
+    day0 = _dt.date(2026, 1, 5)                                                       # a Monday
+    days = [day0 + _dt.timedelta(days=i) for i in range(70) if (day0 + _dt.timedelta(days=i)).weekday() < 5]
+    daily = [{"time": d.isoformat(), "open": 100.0 + i, "high": 101.0 + i, "low": 99.0 + i, "close": 100.5 + i, "volume": 10}
+             for i, d in enumerate(days)]
+
+    def fake(sym, rng="2y"):
+        seen[sym] = rng
+        return list(daily)
+    monkeypatch.setattr(prices, "fetch_daily_ohlc", fake)
+    try:
+        c = _client(engine, user.id)
+        w = c.get("/sector/api/candles?tf=weekly&symbols=SPY").json()
+        assert seen["SPY"] == "10y" and w["tf"] == "weekly"
+        m = c.get("/sector/api/candles?tf=monthly&symbols=SPY").json()
+        assert seen["SPY"] == "max" and m["tf"] == "monthly"
+        d = c.get("/sector/api/candles?tf=bogus&symbols=SPY").json()
+        assert seen["SPY"] == "2y" and d["tf"] == "daily" and len(d["funds"][0]["bars"]) == len(daily)
+    finally:
+        app.dependency_overrides.clear()
+    wk = w["funds"][0]["bars"]
+    assert len(wk) == 10 and wk[0]["time"] == "2026-01-05" and wk[0]["open"] == 100.0 and wk[0]["close"] == 104.5
+    assert wk[0]["high"] == 105.0 and wk[0]["low"] == 99.0 and wk[1]["time"] == "2026-01-12"
+    mo = m["funds"][0]["bars"]
+    assert [b["time"] for b in mo] == ["2026-01-05", "2026-02-02", "2026-03-02"]       # 70 days reach mid-March
+    assert mo[0]["open"] == 100.0 and mo[0]["close"] == daily[19]["close"] and mo[0]["high"] == daily[19]["high"]
+    assert m["funds"][0]["last"] == mo[-1]["close"]

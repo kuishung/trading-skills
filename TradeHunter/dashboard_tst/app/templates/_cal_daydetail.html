@@ -9,20 +9,38 @@
    Telegram / Discord digest (POST /calendar/subscribe; CALENDAR_ALERTS_DESIGN.md §6). The user: "the user
    when in the calendar page can have an access to tick which event it want it to be sent (what subsribed)".
 
-   Context: sel (date), today, sel_econ, sel_earn, my_syms, subs_econ, subs_earn, alerts_note.
+   Context: sel (date), today, sel_econ, sel_earn, my_syms, subs_econ, subs_earn, al, is_macro.
+
+   v4.310 (user: "in the calendar i need the a bell sign to show that the event is actually will be alerted in
+   telegram"): the bell shows the REAL state, not just the tick. ``al`` (routes/calendar.py::_alert_state) says
+   whether the member's digest goes out - the admin's switch on, a channel linked on My profile, that bot
+   configured. A ticked bell is EMERALD with the channel tag (TG / DC) when it will be sent, AMBER with "!" and the
+   reason in its tooltip when it will not; a strip under the date says the same in words. A "group" chip marks a
+   Macro Insights release / a ticker anyone belled that ALSO posts to the shared Telegram / Discord topic.
 
    v4.307 (mobile): long titles break instead of overflowing, the figure rows wrap, and the bell
    carries a bigger touch area below sm (padding, offset by a negative margin so the row keeps its look). #}
 {% from "_time.html" import localtime %}
 
-{# The bell: on = subscribed (filled, emerald), off = outline (slate). The script below flips it in place. #}
-{% macro bell(kind, key, on) -%}
-<button type="button" class="cal-bell shrink-0 leading-none transition p-2 -m-2 sm:p-0 sm:m-0 {% if on %}text-emerald-300{% else %}text-slate-600 hover:text-slate-300{% endif %}"
+{# The bell: off = outline (slate); on = filled - EMERALD + the channel tag when the digest really goes out
+   (al.live), AMBER + "!" when it is ticked but nothing is sent yet (the reason in the tooltip). The script
+   below flips it in place, reading the on-state class / tag / titles from the data attributes. #}
+{% macro bell(kind, key, on, al) -%}
+{% set live = al and al.live %}
+{% set t_off = 'Send me this release in the daily digest' if kind == 'econ' else "Send me this ticker's earnings in the daily digest" %}
+<button type="button" class="cal-bell shrink-0 leading-none transition p-2 -m-2 sm:p-0 sm:m-0 inline-flex items-center gap-0.5 {% if on and live %}text-emerald-300{% elif on %}text-amber-300{% else %}text-slate-600 hover:text-slate-300{% endif %}"
         data-kind="{{ kind }}" data-key="{{ key }}" aria-pressed="{{ 'true' if on else 'false' }}"
-        title="{{ 'Send me this release in the daily digest' if kind == 'econ' else "Send me this ticker's earnings in the daily digest" }}"
+        data-on-class="{{ 'text-emerald-300' if live else 'text-amber-300' }}" data-t-on="{{ al.t_on if al else '' }}" data-t-off="{{ t_off }}"
+        title="{{ (al.t_on if al else '') if on else t_off }}"
         aria-label="Subscribe to {{ key }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="{{ 'currentColor' if on else 'none' }}"
         stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></button>
+    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="cal-tag text-[9px] font-semibold tracking-wide{% if not on %} hidden{% endif %}">{{ al.tag if al else '' }}</span></button>
+{%- endmacro %}
+
+{# v4.310: the "group" chip - the event also posts to the shared Macro Events / Earnings topic (every member) #}
+{% macro grp(which) -%}
+<span class="cal-grp text-[9px] font-semibold uppercase tracking-wide px-1 rounded bg-sky-500/15 text-sky-300 self-center"
+      title="Also posted in the shared {{ 'Macro Events' if which == 'macro' else 'Earnings' }} topic (Telegram / Discord, every member)">group</span>
 {%- endmacro %}
 
 <div class="p-3 flex flex-col gap-4">
@@ -33,6 +51,14 @@
     <span class="text-[11px] px-1.5 py-0.5 rounded bg-emerald-600 text-slate-50 font-semibold">TODAY</span>
     {% endif %}
   </div>
+
+  {# v4.310: where the bells go - the real state in words #}
+  {% if al %}
+  <div class="cal-alerts rounded border px-2 py-1.5 text-[11px] flex items-start gap-1.5 {% if al.live %}border-emerald-500/40 bg-emerald-500/5 text-emerald-200{% else %}border-amber-500/40 bg-amber-500/5 text-amber-200{% endif %}">
+    <svg width="12" height="12" class="shrink-0 mt-0.5" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+    <span>{{ al.note }}{% if al.link_me %} <a href="/me" class="underline hover:text-white">Open My profile &#8599;</a>{% endif %}</span>
+  </div>
+  {% endif %}
 
   {# ── economic ── #}
   <section>
@@ -55,7 +81,7 @@
             {% elif e.importance == 0 %}<span class="text-amber-400 text-[11px]" title="Medium impact">&#9679;&#9679;</span>
             {% else %}<span class="text-slate-600 text-[11px]" title="Low impact">&#9679;</span>{% endif %}
             <span class="text-[11px] text-slate-500" title="{{ e.country_label }}">{{ e.country }}</span>
-            <span class="ml-auto self-center">{{ bell("econ", e.title, (e.title | trim) in (subs_econ or [])) }}</span>
+            {% if al and al.topic_macro and is_macro is defined and is_macro(e.title) %}<span class="ml-auto">{{ grp("macro") }}</span><span class="self-center">{% else %}<span class="ml-auto self-center">{% endif %}{{ bell("econ", e.title, (e.title | trim) in (subs_econ or []), al) }}</span>
           </div>
           <div class="text-[13px] text-slate-200 leading-snug break-words">
             {% if e.comment %}<span class="th-help" tabindex="0" data-tip="{{ e.comment }}">{{ e.title }}</span>
@@ -119,7 +145,8 @@
               {% elif r.when == "post" %}<span class="text-[11px] px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 font-semibold" title="After market close — reports after the market closes">AMC</span>
               {% else %}<span class="text-[11px] px-1.5 py-0.5 rounded bg-slate-700/40 text-slate-400 font-semibold" title="Time not supplied by the source">TBD</span>{% endif %}
               <span class="ml-auto text-[12px] text-slate-500 tabular-nums whitespace-nowrap">{{ r.market_cap_disp or "" }}</span>
-              <span class="self-center">{{ bell("earn", r.symbol, (r.symbol | upper) in (subs_earn or [])) }}</span>
+              {% if al and al.topic_earn and (r.symbol | upper) in al.all_earn %}{{ grp("earn") }}{% endif %}
+              <span class="self-center">{{ bell("earn", r.symbol, (r.symbol | upper) in (subs_earn or []), al) }}</span>
             </div>
             <div class="text-[12px] text-slate-400 truncate">{{ r.name }}</div>
             <div class="flex flex-wrap items-baseline gap-x-3 text-[12px] tabular-nums">
@@ -138,8 +165,6 @@
     {% endif %}
   </section>
 
-  {% if alerts_note %}<p class="text-[11px] text-slate-500">{{ alerts_note }}</p>{% endif %}
-
 </div>
 
 {# v4.304: one delegated listener on document, bound once - the panel is swapped by HTMX, the bells are not. #}
@@ -147,12 +172,13 @@
 (function () {
   if (window.__calBellBound) return;
   window.__calBellBound = true;
-  var ON = ["text-emerald-300"], OFF = ["text-slate-600", "hover:text-slate-300"];
+  var ON = ["text-emerald-300", "text-amber-300"], OFF = ["text-slate-600", "hover:text-slate-300"];
   document.addEventListener("click", function (ev) {
     var b = ev.target.closest && ev.target.closest("button.cal-bell");
     if (!b || b.dataset.busy) return;
     ev.preventDefault();
-    var want = b.getAttribute("aria-pressed") !== "true", title = b.dataset.t0 || (b.dataset.t0 = b.title);
+    var want = b.getAttribute("aria-pressed") !== "true";
+    var ONC = b.dataset.onClass || "text-emerald-300";                 // v4.310: emerald when live, amber when held
     b.dataset.busy = "1";
     fetch("/calendar/subscribe", {
       method: "POST", credentials: "same-origin",
@@ -166,10 +192,11 @@
     }).then(function (j) {
       var on = !!j.on;
       b.setAttribute("aria-pressed", on ? "true" : "false");
-      (on ? OFF : ON).forEach(function (c) { b.classList.remove(c); });
-      (on ? ON : OFF).forEach(function (c) { b.classList.add(c); });
+      ON.concat([ONC]).concat(OFF).forEach(function (c) { b.classList.remove(c); });
+      (on ? [ONC] : OFF).forEach(function (c) { b.classList.add(c); });
       var svg = b.querySelector("svg"); if (svg) svg.setAttribute("fill", on ? "currentColor" : "none");
-      b.title = title;
+      var tag = b.querySelector(".cal-tag"); if (tag) tag.classList.toggle("hidden", !on);
+      b.title = on ? (b.dataset.tOn || "") : (b.dataset.tOff || "");
     }).catch(function (e) {
       b.title = "Could not save: " + (e && e.message ? e.message : e);
     }).then(function () { delete b.dataset.busy; });

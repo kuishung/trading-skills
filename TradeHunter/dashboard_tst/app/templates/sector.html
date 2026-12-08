@@ -86,26 +86,44 @@
     {# 2. Sector Chart #}
     {# 3. Multi Chart - v4.308: a candlestick chart per fund in a grid that follows the screen width; v4.309 (user:
        "the chart need to be zoomable; user can set the chart layout to 1,2,3,4 per row; EMA20, 50, 300 need to be
-       shown"): zoom by wheel / pinch / drag, a Per row picker (Auto = by screen width), the three EMAs on every chart #}
+       shown"): zoom by wheel / pinch / drag, a Layout picker (Auto = by screen width), the three EMAs on every chart.
+       v4.311 (user: "when i zoom a chart, all other chart will be zoomed; the per row change it to layout and a box
+       logo; i need daily chart, weekly chart and monthly chart with a history to be selectable"): every chart's
+       zoom / pan is mirrored on the others (aligned on the latest bar), the Layout picker shows grid icons, and a
+       Daily / Weekly / Monthly timeframe with its own history ranges #}
     <div id="scPane-candles" class="space-y-3" style="display:{% if tab == 'multi' %}block{% else %}none{% endif %}">
       <section class="rounded-lg border border-slate-800 bg-slate-900/40">
         <div class="px-3 sm:px-4 py-2.5 border-b border-slate-800 flex items-center justify-between gap-x-4 gap-y-2 flex-wrap">
-          <div class="flex items-center gap-1.5 text-[12px]">
-            <span class="text-slate-500 mr-1">Range</span>
-            {% for r in ('3M', '6M', '1Y', '2Y') %}
-            <button type="button" data-cdl-range="{{ r }}" class="cdl-rng th-touch lg:min-h-0 px-2.5 py-1 rounded border border-slate-700 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 transition">{{ r }}</button>
+          <div class="flex items-center gap-1.5 text-[12px]" title="The candle: one per day, per week or per month">
+            <span class="text-slate-500 mr-1">Candles</span>
+            {% for k, lbl in (('daily', 'Daily'), ('weekly', 'Weekly'), ('monthly', 'Monthly')) %}
+            <button type="button" data-cdl-tf="{{ k }}" class="cdl-tf th-touch lg:min-h-0 px-2.5 py-1 rounded border border-slate-700 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 transition">{{ lbl }}</button>
             {% endfor %}
           </div>
-          <div class="flex items-center gap-1.5 text-[12px]" title="Charts per row - Auto follows the screen width (1 on a phone, up to 4 on a wide monitor)">
-            <span class="text-slate-500 mr-1">Per row</span>
-            {% for n in ('auto', '1', '2', '3', '4') %}
-            <button type="button" data-cdl-cols="{{ n }}" class="cdl-cols th-touch lg:min-h-0 px-2.5 py-1 rounded border border-slate-700 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 transition">{{ 'Auto' if n == 'auto' else n }}</button>
+          <div class="flex items-center gap-1.5 text-[12px]" title="How much history the charts open on">
+            <span class="text-slate-500 mr-1">History</span>
+            {% for k, ranges in (('daily', ('3M', '6M', '1Y', '2Y')), ('weekly', ('1Y', '2Y', '5Y', '10Y')), ('monthly', ('5Y', '10Y', '20Y', 'Max'))) %}
+            {% for r in ranges %}
+            <button type="button" data-cdl-range="{{ r }}" data-cdl-of="{{ k }}" class="cdl-rng th-touch lg:min-h-0 px-2.5 py-1 rounded border border-slate-700 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 transition">{{ r }}</button>
+            {% endfor %}
+            {% endfor %}
+          </div>
+          {# v4.311: the Layout picker - grid icons (user: "a box logo to shown the layout rather than use 1234") #}
+          <div class="flex items-center gap-1.5 text-[12px]" title="The layout - Auto follows the screen width (1 on a phone, up to 4 on a wide monitor); or a fixed 1, 2, 3 or 4 charts per row">
+            <span class="text-slate-500 mr-1">Layout</span>
+            <button type="button" data-cdl-cols="auto" class="cdl-cols th-touch lg:min-h-0 px-2.5 py-1 rounded border border-slate-700 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 transition" title="Auto - by the screen width">Auto</button>
+            {% for n in (1, 2, 3, 4) %}
+            <button type="button" data-cdl-cols="{{ n }}" class="cdl-cols th-touch lg:min-h-0 px-2 py-1 rounded border border-slate-700 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 transition flex items-center" title="{{ n }} chart{{ 's' if n > 1 else '' }} per row" aria-label="{{ n }} per row">
+              <svg width="{{ 6 * n + 2 * (n - 1) + 2 }}" height="14" viewBox="0 0 {{ 6 * n + 2 * (n - 1) + 2 }} 14" fill="currentColor" aria-hidden="true">
+                {% for i in range(n) %}<rect x="{{ 1 + i * 8 }}" y="1" width="6" height="12" rx="1"/>{% endfor %}
+              </svg>
+            </button>
             {% endfor %}
           </div>
           <span class="text-[12px] text-slate-500 flex items-center gap-2 flex-wrap">
             <span><b style="color:#ef4444">EMA20</b> <b style="color:#22c55e">EMA50</b> <b style="color:#a855f7">EMA300</b></span>
             <span id="cdlAsOf">daily candles, live from Yahoo</span>
-            <span class="hidden sm:inline text-slate-600">· wheel or pinch to zoom, drag to pan, double-click to fit</span>
+            <span class="hidden sm:inline text-slate-600">· wheel or pinch to zoom, drag to pan, double-click to fit - every chart follows</span>
           </span>
         </div>
         <div id="cdlGrid" class="p-2 sm:p-3 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
@@ -289,10 +307,21 @@
   // ── Candles: one candlestick chart per fund (v4.308) ──
   // The grid is CSS (1 / 2 / 3 / 4 columns by screen width); each chart sizes itself to its card (autoSize) and
   // re-fits on a resize. Two years of daily bars come once from /sector/api/candles; the Range pills slice them.
-  var CDL = {loaded: false, funds: [], charts: {}, range: 'MAX', cols: 'auto'};
-  var CDL_BARS = {'3M': 63, '6M': 126, '1Y': 252, '2Y': 100000};
+  var CDL = {loaded: false, funds: [], charts: {}, range: '6M', cols: 'auto', tf: 'daily', syncing: false};
+  // v4.311: the history ranges per timeframe, in bars
+  var CDL_BARS = {daily: {'3M': 63, '6M': 126, '1Y': 252, '2Y': 100000},
+                  weekly: {'1Y': 52, '2Y': 104, '5Y': 260, '10Y': 100000},
+                  monthly: {'5Y': 60, '10Y': 120, '20Y': 240, 'Max': 100000}};
+  var CDL_RANGE0 = {daily: '6M', weekly: '2Y', monthly: '10Y'};
   var CDL_EMAS = [{n: 20, color: '#ef4444'}, {n: 50, color: '#22c55e'}, {n: 300, color: '#a855f7'}];   // v4.309
-  try { CDL.range = localStorage.getItem('th_sector_candles_range') || '6M'; } catch (e) { CDL.range = '6M'; }
+  try { CDL.tf = localStorage.getItem('th_sector_candles_tf') || 'daily'; } catch (e) { CDL.tf = 'daily'; }
+  if (!CDL_BARS[CDL.tf]) CDL.tf = 'daily';
+  function cdlRangeKey() { return 'th_sector_candles_range_' + CDL.tf; }
+  function cdlLoadRange() {
+    var r = null; try { r = localStorage.getItem(cdlRangeKey()); } catch (e) {}
+    CDL.range = (r && CDL_BARS[CDL.tf][r]) ? r : CDL_RANGE0[CDL.tf];
+  }
+  cdlLoadRange();
   try { CDL.cols = localStorage.getItem('th_sector_candles_cols') || 'auto'; } catch (e) { CDL.cols = 'auto'; }
   // v4.309: the EMA of the WHOLE series (the SMA of the first n closes seeds it), then sliced with the candles
   function cdlEma(bars, n) {
@@ -310,7 +339,7 @@
     var from = bars[0].time;
     return (f._ema[n] || []).filter(function (p) { return p.time >= from; });
   }
-  function cdlApplyCols() {              // the Per row picker: Auto = the responsive grid; 1-4 = fixed columns
+  function cdlApplyCols() {              // the Layout picker: Auto = the responsive grid; 1-4 = fixed columns
     var g = $('cdlGrid'), n = parseInt(CDL.cols, 10);
     g.style.gridTemplateColumns = (n >= 1 && n <= 4) ? 'repeat(' + n + ', minmax(0, 1fr))' : '';
     document.querySelectorAll('.cdl-cols').forEach(function (b) {
@@ -325,12 +354,32 @@
             grid: {vertLines: {color: light ? 'rgba(71,85,105,0.08)' : 'rgba(148,163,184,0.06)'}, horzLines: {color: light ? 'rgba(71,85,105,0.08)' : 'rgba(148,163,184,0.06)'}},
             rightPriceScale: {borderColor: 'rgba(148,163,184,0.2)'}, timeScale: {borderColor: 'rgba(148,163,184,0.2)', timeVisible: false}};
   }
-  function cdlSlice(bars) { var n = CDL_BARS[CDL.range] || 126; return bars.length > n ? bars.slice(bars.length - n) : bars; }
-  function cdlPaintRange() {
+  function cdlSlice(bars) { var n = (CDL_BARS[CDL.tf] || {})[CDL.range] || 126; return bars.length > n ? bars.slice(bars.length - n) : bars; }
+  function cdlPaintRange() {                   // the History pills of the current timeframe only, the picked one lit
     document.querySelectorAll('.cdl-rng').forEach(function (b) {
-      var on = b.dataset.cdlRange === CDL.range;
+      var mine = b.dataset.cdlOf === CDL.tf, on = mine && b.dataset.cdlRange === CDL.range;
+      b.classList.toggle('hidden', !mine);
       b.classList.toggle('border-emerald-500', on); b.classList.toggle('text-emerald-300', on); b.classList.toggle('bg-emerald-500/10', on);
     });
+    document.querySelectorAll('.cdl-tf').forEach(function (b) {
+      var on = b.dataset.cdlTf === CDL.tf;
+      b.classList.toggle('border-emerald-500', on); b.classList.toggle('text-emerald-300', on); b.classList.toggle('bg-emerald-500/10', on);
+    });
+  }
+  // v4.311: one chart's zoom / pan mirrored on every other, aligned on the LATEST bar (a fund with a shorter
+  // history - XLC, XLRE - still lines up on the right); the guard stops the echo
+  function cdlMirror(fromSym, r) {
+    if (!r || CDL.syncing) return;
+    var a = CDL.charts[fromSym]; if (!a) return;
+    var dFrom = a.n - r.from, dTo = a.n - r.to;
+    CDL.syncing = true;
+    try {
+      Object.keys(CDL.charts).forEach(function (s) {
+        if (s === fromSym) return;
+        var o = CDL.charts[s];
+        try { o.chart.timeScale().setVisibleLogicalRange({from: o.n - dFrom, to: o.n - dTo}); } catch (e) {}
+      });
+    } finally { CDL.syncing = false; }
   }
   function cdlCard(f) {
     var chg = f.change_pct, up = chg != null && chg >= 0;
@@ -348,14 +397,22 @@
       '<div class="cdl-chart h-52 sm:h-56" data-sym="' + f.symbol + '"></div>';
     return card;
   }
+  function cdlReload() {                       // v4.311: a new timeframe - drop the charts, fetch again
+    Object.keys(CDL.charts).forEach(function (s) { try { CDL.charts[s].chart.remove(); } catch (e) {} });
+    CDL.charts = {}; CDL.funds = []; CDL.loaded = false;
+    $('cdlGrid').innerHTML = '<p class="text-[12px] text-slate-500 col-span-full px-1 py-2">Loading the funds&hellip;</p>';
+    candlesLoad();
+  }
   function candlesLoad() {
     if (CDL.loaded) { Object.keys(CDL.charts).forEach(function (s) { try { CDL.charts[s].chart.timeScale().fitContent(); } catch (e) {} }); return; }
     CDL.loaded = true;
     cdlPaintRange(); cdlApplyCols();
-    fetch('/sector/api/candles', {credentials: 'same-origin'}).then(function (r) { return r.json(); }).then(function (j) {
+    var tf = CDL.tf;
+    fetch('/sector/api/candles?tf=' + encodeURIComponent(tf), {credentials: 'same-origin'}).then(function (r) { return r.json(); }).then(function (j) {
+      if (tf !== CDL.tf) return;                   // the timeframe changed while this read was in flight
       var grid = $('cdlGrid'); grid.innerHTML = '';
       CDL.funds = (j && j.funds) || [];
-      if (j && j.as_of) $('cdlAsOf').textContent = 'daily candles, live from Yahoo · closes to ' + j.as_of;
+      if (j && j.as_of) $('cdlAsOf').textContent = tf + ' candles, live from Yahoo · closes to ' + j.as_of;
       if (!CDL.funds.length) { grid.innerHTML = '<p class="text-[12px] text-rose-300 col-span-full px-1 py-2">The funds could not be loaded.</p>'; return; }
       CDL.funds.forEach(function (f) { var card = cdlCard(f); grid.appendChild(card); cdlBuild(f, card); });
     }).catch(function () { $('cdlGrid').innerHTML = '<p class="text-[12px] text-rose-300 col-span-full px-1 py-2">The funds could not be loaded.</p>'; });
@@ -369,7 +426,7 @@
                          '<button type="button" class="cdl-retry th-touch lg:min-h-0 px-2.5 py-1 rounded border border-slate-700 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 transition">try again</button></div>';
           el.querySelector('.cdl-retry').addEventListener('click', function () {
             el.innerHTML = '<p class="text-[12px] text-slate-500 p-3">fetching ' + f.symbol + '…</p>';
-            fetch('/sector/api/candles?symbols=' + encodeURIComponent(f.symbol), {credentials: 'same-origin'})
+            fetch('/sector/api/candles?tf=' + encodeURIComponent(CDL.tf) + '&symbols=' + encodeURIComponent(f.symbol), {credentials: 'same-origin'})
               .then(function (r) { return r.json(); })
               .then(function (j) {
                 var nf = ((j && j.funds) || [])[0];
@@ -386,7 +443,8 @@
                                                                    crosshair: {mode: LightweightCharts.CrosshairMode.Normal}}, cdlTheme()));
         var s = ch.addCandlestickSeries({upColor: '#26a69a', downColor: '#ef5350', borderVisible: false,   // TradingView's colours (v4.292)
                                          wickUpColor: '#26a69a', wickDownColor: '#ef5350', priceLineVisible: false, lastValueVisible: true});
-        s.setData(cdlSlice(f.bars)); ch.timeScale().fitContent();
+        var shown = cdlSlice(f.bars);
+        s.setData(shown); ch.timeScale().fitContent();
         f._ema = {};
         var emas = {};
         CDL_EMAS.forEach(function (e) {                                   // v4.309: EMA20 / 50 / 300 on every chart
@@ -396,21 +454,32 @@
           emas[e.n] = ls;
         });
         el.addEventListener('dblclick', function () { ch.timeScale().fitContent(); });
-        CDL.charts[f.symbol] = {chart: ch, series: s, emas: emas, el: el};
+        CDL.charts[f.symbol] = {chart: ch, series: s, emas: emas, el: el, n: shown.length};
+        ch.timeScale().subscribeVisibleLogicalRangeChange(function (r) { cdlMirror(f.symbol, r); });   // v4.311
   }
   document.querySelectorAll('.cdl-rng').forEach(function (b) {
     b.addEventListener('click', function () {
-      CDL.range = b.dataset.cdlRange; try { localStorage.setItem('th_sector_candles_range', CDL.range); } catch (e) {}
+      CDL.range = b.dataset.cdlRange; try { localStorage.setItem(cdlRangeKey(), CDL.range); } catch (e) {}
       cdlPaintRange();
+      CDL.syncing = true;                       // every chart re-fits itself; no mirroring while they do
       CDL.funds.forEach(function (f) {
         var c = CDL.charts[f.symbol]; if (!c) return;
-        c.series.setData(cdlSlice(f.bars));
+        var shown = cdlSlice(f.bars);
+        c.series.setData(shown); c.n = shown.length;
         CDL_EMAS.forEach(function (e) { if (c.emas[e.n]) c.emas[e.n].setData(cdlSliceEma(f, e.n)); });
         c.chart.timeScale().fitContent();
       });
+      CDL.syncing = false;
     });
   });
-  document.querySelectorAll('.cdl-cols').forEach(function (b) {          // v4.309: the Per row picker
+  document.querySelectorAll('.cdl-tf').forEach(function (b) {            // v4.311: Daily / Weekly / Monthly
+    b.addEventListener('click', function () {
+      if (b.dataset.cdlTf === CDL.tf) return;
+      CDL.tf = b.dataset.cdlTf; try { localStorage.setItem('th_sector_candles_tf', CDL.tf); } catch (e) {}
+      cdlLoadRange(); cdlReload();
+    });
+  });
+  document.querySelectorAll('.cdl-cols').forEach(function (b) {          // v4.309: the Layout picker (named "Per row" until v4.311)
     b.addEventListener('click', function () {
       CDL.cols = b.dataset.cdlCols; try { localStorage.setItem('th_sector_candles_cols', CDL.cols); } catch (e) {}
       cdlApplyCols();

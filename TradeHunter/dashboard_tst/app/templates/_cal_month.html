@@ -12,7 +12,10 @@
 
    v4.307 (mobile): below sm the controls wrap into full-width rows of pills (the long
    "Events: ..." pill ellipsed), each grid cell shows two coloured count badges instead of
-   the titles, and the day panel sits full width under the grid (lg: keeps it on the right). #}
+   the titles, and the day panel sits full width under the grid (lg: keeps it on the right).
+
+   v4.310: a small bell in a cell's header on a day with a belled event (``marks``) - emerald when the
+   member's daily digest really goes out, amber when the bell is ticked but nothing is sent yet. #}
 {% import "_cal_controls.html" as C %}
 {% from "_time.html" import localtime %}
 
@@ -65,7 +68,7 @@
     {% if failed %}
       {{ C.empty("Neither calendar feed answered. Try again in a minute.") }}
     {% else %}
-      {% call(d, cell) C.monthgrid(weeks, by_date, today, url, anchor.month, cell_href, sel, counts) %}
+      {% call(d, cell) C.monthgrid(weeks, by_date, today, url, anchor.month, cell_href, sel, counts, marks) %}
         {% set econ = cell.econ or [] %}
         {% set earn = cell.earn or [] %}
         {# v4.307: below sm - the day's counts as two small coloured badges, the whole area a tap target
