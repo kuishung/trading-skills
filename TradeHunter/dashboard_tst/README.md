@@ -227,6 +227,20 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-08 - v4.316: Sector Chart - the fund list like the Multi Chart's
+
+The user: *"in sector chart i need the funds to be listed like those in multi chart"*. The Sector Chart's tick
+list has the same two sections as the Multi Chart's Funds picker: **Sector set** (the 13 as before) then
+**Industry ETFs** grouped by sector (the 38 of `INDUSTRY_ETFS`, with their own All / None; the toolbar's All ticks
+the sector set only). A ticked industry fund draws on the line chart (rebased like the rest), gets a tag and a %
+beside its box, is listed in the Performance table while ticked, and is remembered with the rest
+(`/sector/api/ticks` accepts `MULTI_SYMBOLS`). Data: `etf_table(extra=[...])` / `GET /sector/api/etfs?extra=SOXX,GDX`
+adds the named industry funds after the sector set - each fetched on its own and cached 10 min
+(`industry_rows`, `_ind_cache`), so the sector set's one cache entry is untouched; the page sends the ticked ones
+with its first read and fetches a newly ticked one on the spot (`loadExtra`, one read for a batch). A row click on
+an industry fund opens the holdings window, which says no holdings source is wired for it (the issuer books cover
+the sector set). Checked at phone and desktop width. Test: `test_sector_chart`.
+
 ### 2026-12-08 - v4.315: Multi Chart - the industry ETFs, a separate list
 
 The user: *"in the multi chart the fund i need to be able to select other ETF such as SOXX, can you list the major

@@ -184,7 +184,7 @@ def _sector_ticked(user: User) -> list[str]:
     saved = prefs.get(TICKED_PREF)
     if not isinstance(saved, list):
         return list(DEFAULT_TICKED)
-    known = {s for s, _ in sc.ETFS}
+    known = set(sc.MULTI_SYMBOLS)                 # v4.316: the industry ETFs may be ticked here too
     return [str(s).upper() for s in saved if str(s).upper() in known]
 
 
@@ -205,7 +205,7 @@ def sector_api_ticks(
     syms = payload.get("symbols")
     prefs = dict(u.prefs or {})
     if isinstance(syms, list):
-        known = {s for s, _ in sc.ETFS}
+        known = set(sc.MULTI_SYMBOLS)             # v4.316: the industry ETFs too
         seen: list[str] = []
         for s in syms:
             s = str(s).strip().upper()
@@ -230,14 +230,14 @@ def sector_holdings_window(request: Request, symbol: str = "", group: str = "",
     from ..services import sector_chart as sc
 
     sym = (symbol or "").strip().upper()
-    names = dict(sc.ETFS)
-    if sym not in names:
+    if sym not in sc.MULTI_SYMBOLS:              # v4.316: an industry fund opens too (the window says no book is wired)
         return HTMLResponse("<p class='p-6 text-slate-400'>unknown fund</p>", status_code=404)
+    info = sc.multi_fund(sym)
     group = group if group in ("days", "weeks", "months") else sc.DEFAULT_GROUP
     return templates.TemplateResponse(
         request, "sector_holdings.html",
-        {"user": user, "chromeless": True, "symbol": sym, "name": names[sym],
-         "full_name": sc.ETF_FULL_NAMES.get(sym, names[sym]), "color": sc.ETF_COLORS.get(sym, "#94a3b8"),
+        {"user": user, "chromeless": True, "symbol": sym, "name": info["name"],
+         "full_name": info["full_name"], "color": info["color"],
          "periods": [{"key": k, "days": n, "group": g} for k, n, g in sc.PERIODS],
          "group": group, "default_group": sc.DEFAULT_GROUP},
     )
@@ -329,12 +329,16 @@ def api_candles(symbols: str = "", tf: str = "daily", user: User = Depends(requi
 
 
 @router.get("/api/etfs")
-def sector_api_etfs(user: User = Depends(require_user)):
+def sector_api_etfs(extra: str = "", user: User = Depends(require_user)):
     """The Sector Chart tab's ETF data: 2 years of daily closes per fund for the chart, each
-    fund's return over the 26 periods and its sparkline tail."""
+    fund's return over the 26 periods and its sparkline tail.
+
+    v4.316: ``?extra=SOXX,GDX`` adds the named industry funds (``sector_chart.INDUSTRY_ETFS``) after the sector
+    set - the page asks for the ones the member has ticked, and for one more when a box is ticked."""
     from ..services import sector_chart as sc
 
-    return {"ok": True, **sc.etf_table()}
+    want = [s.strip().upper() for s in (extra or "").split(",") if s.strip()]
+    return {"ok": True, **sc.etf_table(extra=want)}
 
 
 @router.get("/api/holdings")
@@ -343,7 +347,7 @@ def sector_api_holdings(symbol: str = "", user: User = Depends(require_user)):
     from ..services import sector_chart as sc
 
     sym = (symbol or "").strip().upper()
-    if sym not in sc.ETF_SYMBOLS:
+    if sym not in sc.MULTI_SYMBOLS:              # v4.316: an industry fund answers with the "no source wired" error
         return {"ok": False, "error": "unknown fund"}
     return {"ok": True, **sc.holdings_table(sym)}
 

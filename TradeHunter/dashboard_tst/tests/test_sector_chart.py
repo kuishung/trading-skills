@@ -136,7 +136,7 @@ def test_the_ticked_funds_are_remembered_per_member(engine, user, monkeypatch):
 
     def checked(html):
         import re
-        return re.findall(r'<input type="checkbox" value="([A-Z]+)" checked', html)   # the Sector Chart's boxes only (v4.314: the Multi Chart has its own)
+        return re.findall(r'<input type="checkbox" value="([A-Z]+)" data-set="\w+" checked', html)   # the Sector Chart's boxes only (v4.314: the Multi Chart has its own)
 
     try:
         c = _client(engine, user.id)
@@ -149,5 +149,57 @@ def test_the_ticked_funds_are_remembered_per_member(engine, user, monkeypatch):
         assert c.post("/sector/api/ticks", json={"symbols": None}).json()["symbols"] is None
         assert checked(c.get("/sector?tab=chart").text) == ["SPY"]              # cleared -> the default again
         assert "function saveTicks()" in c.get("/sector").text
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_the_sector_chart_lists_the_industry_etfs_like_the_multi_chart(engine, db, user, monkeypatch):
+    """v4.316 (the user: "in sector chart i need the funds to be listed like those in multi chart"): the tick list
+    has the Sector set then the Industry ETFs grouped by sector; a ticked industry fund is remembered, fetched
+    on its own (``?extra=``) and listed after the sector set; the sector set's cache is unchanged by it."""
+    import re
+
+    closes = [100.0 + i for i in range(600)]
+    dates = [f"2024-{1 + i // 28:02d}-{1 + i % 28:02d}" if i < 336 else f"2025-{1 + (i - 336) // 28:02d}-{1 + (i - 336) % 28:02d}"
+             for i in range(600)]
+    calls = []
+
+    def fake_fetch(symbols, rng):
+        calls.append(list(symbols))
+        return {s: (dates, closes) for s in symbols}
+
+    monkeypatch.setattr(sc, "_fetch_many", fake_fetch)
+    sc._etf_cache.clear(); sc._ind_cache.clear()
+
+    t = sc.etf_table(extra=["soxx", "NOPE"])
+    assert [e["symbol"] for e in t["etfs"]][-1] == "SOXX" and len(t["etfs"]) == len(sc.ETFS) + 1
+    soxx = t["etfs"][-1]
+    assert soxx["industry"] is True and soxx["group"] == "Technology" and soxx["name"] == "Semiconductors"
+    assert soxx["full_name"] == "iShares Semiconductor ETF" and soxx["last"] == 699.0 and "SOXX" in t["series"]
+    assert all(e["industry"] is False for e in t["etfs"][:-1])
+    assert calls == [list(sc.ETF_SYMBOLS), ["SOXX"]]                               # the sector set as one, SOXX alone
+    sc.etf_table(extra=["SOXX"])
+    assert len(calls) == 2                                                           # both cached
+    assert len(sc.etf_table()["etfs"]) == len(sc.ETFS)                               # the sector set alone, untouched
+
+    try:
+        c = _client(engine, user.id)
+        html = c.get("/sector?tab=chart").text
+        assert '<div class="sc-sect col-span-full">Sector set</div>' in html and ">Industry ETFs" in html
+        assert html.count('class="sc-tick sc-ind"') == len(sc.INDUSTRY_SYMBOLS) and html.count('class="sc-tick"') == len(sc.ETFS)
+        assert html.count('class="sc-indset ') == 2 and '<div class="sc-grp-h col-span-full">Technology</div>' in html
+        assert html.index('value="XLC" data-set="sector"') < html.index('gap-2">Industry ETFs') < html.index('value="SOXX" data-set="industry"')
+        assert "function loadExtra(syms)" in html and "'/sector/api/etfs?extra='" in html and "function tickedIndustry()" in html
+
+        r = c.post("/sector/api/ticks", json={"symbols": ["SPY", "soxx", "GDX", "NOPE"]}).json()
+        assert r["symbols"] == ["SPY", "SOXX", "GDX"]                                 # an industry fund is kept
+        html = c.get("/sector?tab=chart").text
+        assert re.findall(r'<input type="checkbox" value="([A-Z]+)" data-set="\w+" checked', html) == ["SPY", "SOXX", "GDX"]
+
+        j = c.get("/sector/api/etfs?extra=gdx,SOXX").json()
+        assert [e["symbol"] for e in j["etfs"]][-2:] == ["SOXX", "GDX"] and j["etfs"][-1]["group"] == "Materials"
+        assert len(c.get("/sector/api/etfs").json()["etfs"]) == len(sc.ETFS)
+        assert c.get("/sector/holdings?symbol=SOXX").status_code == 200           # the window opens; the API says why no book
+        assert c.get("/sector/api/holdings?symbol=NOPE").json()["ok"] is False
     finally:
         app.dependency_overrides.clear()

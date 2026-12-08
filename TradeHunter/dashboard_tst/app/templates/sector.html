@@ -203,7 +203,7 @@
             {% for r in ['1M', '3M', '6M', '1Y', '2Y'] %}
             <button type="button" class="sc-range px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200 {% if r == '1Y' %}on{% endif %}" data-range="{{ r }}">{{ r }}</button>
             {% endfor %}
-            <button type="button" id="scAll" class="ml-2 px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200" title="tick every fund">All</button>
+            <button type="button" id="scAll" class="ml-2 px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200" title="tick every fund of the sector set">All</button>
             <button type="button" id="scNone" class="px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200" title="untick every fund">None</button>
             </span>
             {% set _fold = 'chart' %}{% include "_sector_fold_btn.html" %}
@@ -233,13 +233,32 @@
             <button type="button" class="th-touch px-2.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200" onclick="document.getElementById('scNone').click()">None</button>
           </div>
           <div id="scTicks" class="w-full lg:w-72 shrink-0 grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-col gap-1 text-[15px] lg:text-[16px] overflow-y-auto" style="max-height:400px">
+            {# v4.316 (user: "in sector chart i need the funds to be listed like those in multi chart"): the same two
+               sections as the Multi Chart's picker - the sector set, then the industry ETFs grouped by sector #}
+            <div class="sc-sect col-span-full">Sector set</div>
             {% for e in etfs %}
             <label class="sc-tick" style="--c:{{ e.color }}" title="{{ e.full_name }}">
               {# v4.258: ticked = the member's saved choice (User.prefs), SPY for a member who has never ticked #}
-              <input type="checkbox" value="{{ e.symbol }}" {% if e.symbol in ticked %}checked{% endif %}>
+              <input type="checkbox" value="{{ e.symbol }}" data-set="sector" {% if e.symbol in ticked %}checked{% endif %}>
               <span class="sw"></span><span class="sym">{{ e.symbol }}</span>
               <span class="nm text-slate-500">{{ e.name }}</span><span class="val tabular-nums"></span>
             </label>
+            {% endfor %}
+            <div class="sc-sect col-span-full mt-2 flex items-center justify-between gap-2">Industry ETFs
+              <span class="flex items-center gap-1 normal-case tracking-normal text-[12px] font-normal">
+                <button type="button" class="sc-indset px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200" data-on="1" title="tick every industry ETF">All</button>
+                <button type="button" class="sc-indset px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200" data-on="0" title="untick every industry ETF">None</button>
+              </span>
+            </div>
+            {% for g in industry_groups %}
+            <div class="sc-grp-h col-span-full">{{ g.group }}</div>
+            {% for e in g.funds %}
+            <label class="sc-tick sc-ind" style="--c:{{ e.color }}" title="{{ e.full_name }}">
+              <input type="checkbox" value="{{ e.symbol }}" data-set="industry" {% if e.symbol in ticked %}checked{% endif %}>
+              <span class="sw"></span><span class="sym">{{ e.symbol }}</span>
+              <span class="nm text-slate-500">{{ e.name }}</span><span class="val tabular-nums"></span>
+            </label>
+            {% endfor %}
             {% endfor %}
           </div>
           </div>{# /scFunds #}
@@ -330,6 +349,9 @@
              border: 1px solid rgba(148,163,184,.25); min-width: 0; }
   .sc-tick .nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sc-tick .val { margin-left: auto; }
+  .sc-sect { font-size: 12px; font-weight: 600; color: #cbd5e1; padding: 2px 6px 1px; border-bottom: 1px solid rgba(148,163,184,0.2); }
+  .sc-grp-h { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: #64748b; padding: 6px 6px 0; }
+  html.light .sc-sect { color: #334155; } html.light .sc-grp-h { color: #64748b; }
   .sc-tick input { width: 13px; height: 13px; accent-color: var(--c); margin: 0; }
   .sc-tick .sw { width: 14px; height: 3px; border-radius: 2px; background: var(--c); display: inline-block; opacity: .35; }
   .sc-tick:has(input:checked) { border-color: color-mix(in srgb, var(--c) 60%, transparent); background: color-mix(in srgb, var(--c) 10%, transparent); }
@@ -664,10 +686,13 @@
   var loading = false;
   var RANGE_DAYS = { '1M': 21, '3M': 63, '6M': 126, '1Y': 252, '2Y': 100000 };
 
+  // v4.316: the ticked industry funds travel with the first read (?extra=); the sector set always comes
+  function tickedIndustry() { return tickInputs().filter(function (i) { return i.checked && i.dataset.set === 'industry'; }).map(function (i) { return i.value; }); }
   function ensureLoaded() {
     if (D || loading) return;
     loading = true;
-    fetch('/sector/api/etfs', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
+    var extra = tickedIndustry();
+    fetch('/sector/api/etfs' + (extra.length ? '?extra=' + encodeURIComponent(extra.join(',')) : ''), { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
       loading = false;
       if (!j.ok) { $('scEtfBody').innerHTML = '<tr><td colspan="14" class="px-4 py-6 text-center text-rose-300">Could not load the funds.</td></tr>'; return; }
       D = j;
@@ -693,11 +718,7 @@
     });
     var zero = null;
     D.etfs.forEach(function (e) {
-      // title = the fund's name: the price-axis label reads "Health Care +26.9%" (v4.253 ticker; v4.255 name)
-      var s = chart.addLineSeries({ color: e.color, lineWidth: e.symbol === 'SPY' ? 3 : 2, priceLineVisible: false, lastValueVisible: true,
-                                    title: e.name, crosshairMarkerRadius: 3, visible: isTicked(e.symbol),
-                                    priceFormat: { type: 'custom', minMove: 0.01, formatter: function (v) { return (v > 0 ? '+' : '') + v.toFixed(2) + '%'; } } });
-      lines[e.symbol] = s;
+      var s = addLine(e);
       if (!zero) zero = s;
     });
     if (zero) zero.createPriceLine({ price: 0, color: 'rgba(148,163,184,0.6)', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: '0%' });
@@ -708,6 +729,36 @@
       buildChart._ro = new ResizeObserver(function () { placeTags(); });
       buildChart._ro.observe($('scChart'));
     }
+  }
+  function addLine(e) {
+    // title = the fund's name: the price-axis label reads "Health Care +26.9%" (v4.253 ticker; v4.255 name)
+    var s = chart.addLineSeries({ color: e.color, lineWidth: e.symbol === 'SPY' ? 3 : 2, priceLineVisible: false, lastValueVisible: true,
+                                  title: e.name, crosshairMarkerRadius: 3, visible: isTicked(e.symbol),
+                                  priceFormat: { type: 'custom', minMove: 0.01, formatter: function (v) { return (v > 0 ? '+' : '') + v.toFixed(2) + '%'; } } });
+    lines[e.symbol] = s;
+    return s;
+  }
+  // v4.316: an industry fund ticked for the first time is fetched then (one read for a batch), its line
+  // added and the table re-rendered; the sector set never waits for them
+  var pendingExtra = [], extraTimer = null;
+  function loadExtra(syms) {
+    syms.forEach(function (s) { if (pendingExtra.indexOf(s) < 0) pendingExtra.push(s); });
+    if (extraTimer) clearTimeout(extraTimer);
+    extraTimer = setTimeout(function () {
+      var want = pendingExtra.slice(); pendingExtra = []; extraTimer = null;
+      if (!D || !chart || !want.length) return;
+      fetch('/sector/api/etfs?extra=' + encodeURIComponent(want.join(',')), { credentials: 'same-origin' })
+        .then(function (r) { return r.json(); }).then(function (j) {
+          if (!j.ok) return;
+          j.etfs.forEach(function (e) {
+            if (!e.industry || lines[e.symbol]) return;
+            D.etfs.push(e); D.series[e.symbol] = j.series[e.symbol] || [];
+            addLine(e).setData(rebased(e.symbol));
+          });
+          chart.timeScale().fitContent();
+          paintTickValues(null); tagsSoon(); renderTable();
+        }).catch(function () {});
+    }, 60);
   }
   // a tag at the end of every drawn line, inside the plot: the ticker and the fund's name, in the
   // line's colour, nudged apart when two ends sit close (v4.254)
@@ -768,6 +819,8 @@
     var i = tickInputs().find(function (x) { return x.value === sym; });
     if (i) i.checked = !!on;
     if (lines[sym]) lines[sym].applyOptions({ visible: !!on });
+    else if (on && D && i && i.dataset.set === 'industry') loadExtra([sym]);     // v4.316: fetched on first tick
+    if (i && i.dataset.set === 'industry' && lines[sym]) renderTable();          // v4.316: the table lists a ticked industry fund
     paintTickValues(null);
     tagsSoon();
     saveTicksSoon();
@@ -789,8 +842,15 @@
   $('scTicks').addEventListener('change', function (e) {
     if (e.target && e.target.tagName === 'INPUT') setTicked(e.target.value, e.target.checked);
   });
-  $('scAll').addEventListener('click', function () { tickInputs().forEach(function (i) { setTicked(i.value, true); }); });
+  $('scAll').addEventListener('click', function () { tickInputs().forEach(function (i) { if (i.dataset.set !== 'industry') setTicked(i.value, true); }); });
   $('scNone').addEventListener('click', function () { tickInputs().forEach(function (i) { setTicked(i.value, false); }); });
+  // v4.316: All / None for the industry section alone
+  document.querySelectorAll('.sc-indset').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var on = b.dataset.on === '1';
+      tickInputs().forEach(function (i) { if (i.dataset.set === 'industry') setTicked(i.value, on); });
+    });
+  });
   // the % at the end of the range (or under the crosshair) beside each ticked fund
   function paintTickValues(ev) {
     if (!D) return;
@@ -826,7 +886,8 @@
       '<th class="text-left px-4 py-2">Trend <span class="normal-case text-slate-400">' + ps[ps.length - 1].key + '</span></th>';
   }
   function sortedEtfs() {
-    return D.etfs.slice().sort(function (a, b) {
+    // v4.316: the sector set always; an industry fund only while it is ticked
+    return D.etfs.filter(function (e) { return !e.industry || isTicked(e.symbol); }).sort(function (a, b) {
       var x = a.ret[period], y = b.ret[period];
       if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
       return y - x;

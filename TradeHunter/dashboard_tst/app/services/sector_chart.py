@@ -188,33 +188,77 @@ _ETF_TTL = 600.0
 _etf_cache: dict = {}
 
 
-def etf_table() -> dict:
-    """{periods, default, etfs:[{symbol, name, full_name, color, last, as_of, ret:{period: %},
+def _fund_row(sym: str, dates: list[str], closes: list[float]) -> tuple[dict, list]:
+    """One fund's Performance-table row and its chart series (2 years of daily closes) from its history."""
+    info = multi_fund(sym)
+    keep = 2 * 252 + 5
+    series = [[d, round(c, 4)] for d, c in zip(dates[-keep:], closes[-keep:])]
+    row = {
+        "symbol": sym, "name": info["name"], "full_name": info["full_name"], "color": info["color"],
+        "industry": info["industry"], "group": info["group"],          # v4.316: an industry fund says which sector
+        "last": round(closes[-1], 2) if closes else None, "as_of": dates[-1] if dates else None,
+        "ret": {k: (round(v, 2) if v is not None else None) for k, v in returns(closes).items()},
+        "tail": [round(c, 4) for c in closes[-(MAX_DAYS + 1):]],
+    }
+    return row, series
+
+
+def etf_table(extra: list[str] | tuple[str, ...] = ()) -> dict:
+    """{periods, default, etfs:[{symbol, name, full_name, color, industry, group, last, as_of, ret:{period: %},
     tail:[closes]}], series:{symbol:[[date, close], ...]}} - the chart's history (2 years of
-    daily closes per ETF) and the performance table's rows. Cached 10 min."""
+    daily closes per ETF) and the performance table's rows. The sector set is cached 10 min as one.
+
+    v4.316 (user: "in sector chart i need the funds to be listed like those in multi chart"): ``extra`` names
+    industry funds (``INDUSTRY_ETFS``) to add after the sector set - the ones the member has ticked; each is
+    fetched on its own and cached 10 min (``industry_rows``), so the sector set's one cache entry never depends
+    on which industry funds a member happens to show."""
     hit = _etf_cache.get("table")
     if hit and hit[0] > time.time():
-        return hit[1]
-    data = _fetch_many(ETF_SYMBOLS, _RNG)
-    etfs, series = [], {}
-    for sym, name in ETFS:
-        dates, closes = data.get(sym) or ([], [])
-        keep = 2 * 252 + 5
-        series[sym] = [[d, round(c, 4)] for d, c in zip(dates[-keep:], closes[-keep:])]
-        etfs.append({
-            "symbol": sym, "name": name, "full_name": ETF_FULL_NAMES.get(sym, name),
-            "color": ETF_COLORS.get(sym, "#94a3b8"),
-            "last": round(closes[-1], 2) if closes else None, "as_of": dates[-1] if dates else None,
-            "ret": {k: (round(v, 2) if v is not None else None) for k, v in returns(closes).items()},
-            "tail": [round(c, 4) for c in closes[-(MAX_DAYS + 1):]],
-        })
-    out = {
-        "periods": [{"key": k, "days": n, "group": g} for k, n, g in PERIODS],
-        "default": DEFAULT_PERIOD, "etfs": etfs, "series": series,
-    }
-    if any(e["last"] is not None for e in etfs):
-        _etf_cache["table"] = (time.time() + _ETF_TTL, out)
-    return out
+        out = hit[1]
+    else:
+        data = _fetch_many(ETF_SYMBOLS, _RNG)
+        etfs, series = [], {}
+        for sym, _name in ETFS:
+            dates, closes = data.get(sym) or ([], [])
+            row, ser = _fund_row(sym, dates, closes)
+            etfs.append(row)
+            series[sym] = ser
+        out = {
+            "periods": [{"key": k, "days": n, "group": g} for k, n, g in PERIODS],
+            "default": DEFAULT_PERIOD, "etfs": etfs, "series": series,
+        }
+        if any(e["last"] is not None for e in etfs):
+            _etf_cache["table"] = (time.time() + _ETF_TTL, out)
+    if not extra:
+        return out
+    rows, series = industry_rows(extra)
+    return {**out, "etfs": list(out["etfs"]) + rows, "series": {**out["series"], **series}}
+
+
+_ind_cache: dict = {}        # v4.316: symbol -> (expiry, row, series) for the industry funds, one entry each
+
+
+def industry_rows(symbols) -> tuple[list[dict], dict]:
+    """The Performance-table rows + chart series of the named industry funds (``INDUSTRY_ETFS`` order; anything
+    else ignored), each fetched from Yahoo once per 10 min. ``([rows], {symbol: series})``."""
+    want = {str(s).strip().upper() for s in (symbols or [])}
+    want_l = [s for s in INDUSTRY_SYMBOLS if s in want]
+    now = time.time()
+    need = [s for s in want_l if not (_ind_cache.get(s) and _ind_cache[s][0] > now)]
+    data = _fetch_many(need, _RNG) if need else {}
+    rows, series = [], {}
+    for sym in want_l:
+        hit = _ind_cache.get(sym)
+        if hit and hit[0] > now:
+            row, ser = hit[1], hit[2]
+        else:
+            dates, closes = data.get(sym) or ([], [])
+            row, ser = _fund_row(sym, dates, closes)
+            if closes:
+                _ind_cache[sym] = (time.time() + _ETF_TTL, row, ser)
+        rows.append(row)
+        series[sym] = ser
+    return rows, series
 
 
 # ── ticker -> (sector, industry), from the 11 Finviz sector screens ────────
