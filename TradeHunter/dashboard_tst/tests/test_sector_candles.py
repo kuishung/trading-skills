@@ -31,6 +31,10 @@ def test_the_candles_tab_and_its_grid_of_funds(engine, user, monkeypatch):
     assert ">Layout</span>" in html and ">Per row</span>" not in html and html.count('class="cdl-cols') == 5
     assert '<rect x="25" y="1" width="6" height="12" rx="1"/>' in html             # the 4-per-row icon's last box
     assert "subscribeVisibleLogicalRangeChange(function (r) { cdlMirror(f.symbol, r); })" in html
+    # v4.313: on a phone the settings sit in a bottom sheet behind a button (base.html's th-sheet)
+    assert 'data-th-sheet-open="cdlSettings"' in html and 'id="cdlSettings" class="th-sheet lg:contents"' in html
+    assert 'data-th-sheet-open="scFunds"' in html and 'id="scFunds" class="th-sheet lg:contents"' in html
+    assert ".th-sheet.is-open" in html and "htmx:afterSwap" in html and html.count('class="sc-range') == 10
     assert 'id="cdlGrid" class="p-2 sm:p-3 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3"' in html
     assert "if (true) candlesLoad();" in html and 'data-cdl-range="6M"' in html
     assert j["ok"] is True and j["as_of"] == "2026-12-03" and len(j["funds"]) == len(sc.ETFS)

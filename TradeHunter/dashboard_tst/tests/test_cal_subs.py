@@ -92,6 +92,7 @@ def test_the_subscribe_route_and_the_bells_in_the_panel(engine, db, user, monkey
         assert html.count('class="cal-mark leading-none text-amber-300"') == 1 and "text-emerald-300\"" not in html.split("cal-mark")[1][:60]
         assert "cal-grp" not in html                                                   # no shared topic set
         assert "Subscribed</button>" in html and "subs=1" in html
+        assert 'data-th-sheet-open="calFilters"' in html and 'id="calFilters" class="th-sheet lg:contents"' in html   # v4.313
 
         # the "Subscribed" filter: only the ticked release and ticker, and every control keeps subs=1
         html = c.get(f"/calendar/month/panel?sel={d.isoformat()}&subs=1").text

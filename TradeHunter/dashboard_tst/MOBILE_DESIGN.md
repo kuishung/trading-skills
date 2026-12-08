@@ -41,6 +41,7 @@ ships. A page is done only when both work.
 | A dropdown panel wider than the screen | Capped to `92vw`, right- or left-anchored |
 | A chart with a drawing rail at the left | Full width; the rail wraps into columns on a short chart (already) and its buttons stay 30 px; the legend moves clear of the rail |
 | A modal / editor box | Full width with 16 px side gutters; inputs 16 px font (no zoom-in on focus) |
+| A settings panel (filter pills, chart controls, a fund list) | **Hidden behind a ⚙ button**, shown as a bottom sheet: class `th-sheet` on the panel (+ `lg:contents` for its desktop place), a button with `data-th-sheet-open="<id>"`, a `th-sheet-bar` with `data-th-sheet-close` inside (v4.313, `base.html`) |
 | Hover tooltips | Also on tap (`th-help` is focusable; a tap focuses) |
 
 ## 4. The pages

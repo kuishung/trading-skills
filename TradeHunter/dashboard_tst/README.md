@@ -227,6 +227,21 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-08 - v4.313: on a phone, a settings panel hides behind a button (the shared bottom sheet)
+
+The user: *"in the mobile page, the setting panel such as [the Multi Chart toolbar, the Sector Chart's fund list, the
+Calendar's filter bar, the Options controls] to be hide and only show up with a button"*. `base.html` gained the
+shared **`th-sheet`** pattern (MOBILE_DESIGN.md §3): below lg a panel with that class is a bottom sheet, slid up by
+any button carrying `data-th-sheet-open="<id>"`, closed by its ✕, the backdrop or Esc; at lg and up the class does
+nothing and `lg:contents` puts the panel back in its desktop place. One delegated handler, so a panel inside an
+HTMX-swapped fragment works and a sheet open at the moment of a swap is re-opened (the Calendar: tap several filters
+in a row). Applied to: the **Calendar's filter pills** (a Filters button beside the month; the month nav and the
+totals stay visible), the **Multi Chart's Candles / History / Layout rows** (a Settings button; the EMA legend and
+the closes date stay), the **Sector Chart's range pills + fund tick boxes** (a "Funds & range" button; the sheet
+carries a phone-only copy of the range pills, painted by the same handler). The Options page already had its
+Controls sheet (v4.307, `.vol-sheet`) and is unchanged. Checked at 375 px and desktop. Tests: `test_sector_candles`,
+`test_cal_subs`.
+
 ### 2026-12-08 - v4.312: Multi Chart - SPY and QQQ always on top
 
 The user: *"I want the QQQ and SPY chart always on top"*. `GET /sector/api/candles` lists SPY, then QQQ, then the

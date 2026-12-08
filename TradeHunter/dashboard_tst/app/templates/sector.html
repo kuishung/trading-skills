@@ -94,6 +94,12 @@
     <div id="scPane-candles" class="space-y-3" style="display:{% if tab == 'multi' %}block{% else %}none{% endif %}">
       <section class="rounded-lg border border-slate-800 bg-slate-900/40">
         <div class="px-3 sm:px-4 py-2.5 border-b border-slate-800 flex items-center justify-between gap-x-4 gap-y-2 flex-wrap">
+          {# v4.313: below lg the Candles / History / Layout rows sit in a bottom sheet behind this button #}
+          <button type="button" data-th-sheet-open="cdlSettings" aria-controls="cdlSettings" aria-expanded="false" class="lg:hidden th-touch px-3 rounded border border-slate-700 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 text-[12px] inline-flex items-center gap-1.5 " title="Settings"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> Settings</button>
+          <div id="cdlSettings" class="th-sheet lg:contents">
+          <div class="th-sheet-bar lg:hidden"><span class="th-sheet-grip" aria-hidden="true"></span>
+      <div class="flex items-center justify-between gap-2"><span class="text-sm font-medium text-slate-200">Chart settings</span>
+        <button type="button" data-th-sheet-close class="th-touch px-3 text-slate-400 hover:text-slate-200" aria-label="Close">&#10005;</button></div></div>
           <div class="flex items-center gap-1.5 text-[12px]" title="The candle: one per day, per week or per month">
             <span class="text-slate-500 mr-1">Candles</span>
             {% for k, lbl in (('daily', 'Daily'), ('weekly', 'Weekly'), ('monthly', 'Monthly')) %}
@@ -120,6 +126,7 @@
             </button>
             {% endfor %}
           </div>
+          </div>{# /cdlSettings #}
           <span class="text-[12px] text-slate-500 flex items-center gap-2 flex-wrap">
             <span><b style="color:#ef4444">EMA20</b> <b style="color:#22c55e">EMA50</b> <b style="color:#a855f7">EMA300</b></span>
             <span id="cdlAsOf">daily candles, live from Yahoo</span>
@@ -140,12 +147,16 @@
           {# v4.255: the "ETF history" title and its line are gone; only the closes date stays #}
           <span id="scAsOf" class="text-[13px] text-slate-500" title="each line is rebased to 0% at the start of the range"></span>
           <div class="flex flex-wrap items-center gap-1 text-[13px]">
+            {# v4.313: below lg the range pills + the fund tick boxes are a bottom sheet behind the Funds button #}
+            <button type="button" data-th-sheet-open="scFunds" aria-controls="scFunds" aria-expanded="false" class="lg:hidden th-touch px-3 rounded border border-slate-700 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 text-[12px] inline-flex items-center gap-1.5 " title="Funds & range"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> Funds & range</button>
+            <span class="hidden lg:contents">
             <span class="text-slate-500 mr-1">Range</span>
             {% for r in ['1M', '3M', '6M', '1Y', '2Y'] %}
             <button type="button" class="sc-range px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200 {% if r == '1Y' %}on{% endif %}" data-range="{{ r }}">{{ r }}</button>
             {% endfor %}
             <button type="button" id="scAll" class="ml-2 px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200" title="tick every fund">All</button>
             <button type="button" id="scNone" class="px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200" title="untick every fund">None</button>
+            </span>
             {% set _fold = 'chart' %}{% include "_sector_fold_btn.html" %}
           </div>
         </div>
@@ -158,7 +169,20 @@
             {# v4.254: a tag at the end of every drawn line - the fund's name - placed by placeTags() #}
             <div id="scTags" class="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true"></div>
           </div>
-          {# v4.307 (mobile): below lg the tick boxes wrap into a 2-3 column grid under the chart instead of one long column #}
+          {# v4.307 (mobile): below lg the tick boxes wrap into a 2-3 column grid; v4.313: inside a bottom sheet (#scFunds)
+             with a phone-only copy of the range pills (the .sc-range handler paints every pill) and All / None #}
+          <div id="scFunds" class="th-sheet lg:contents">
+          <div class="th-sheet-bar lg:hidden"><span class="th-sheet-grip" aria-hidden="true"></span>
+      <div class="flex items-center justify-between gap-2"><span class="text-sm font-medium text-slate-200">Funds &amp; range</span>
+        <button type="button" data-th-sheet-close class="th-touch px-3 text-slate-400 hover:text-slate-200" aria-label="Close">&#10005;</button></div></div>
+          <div class="lg:hidden flex flex-wrap items-center gap-1 text-[13px]">
+            <span class="text-slate-500 mr-1">Range</span>
+            {% for r in ['1M', '3M', '6M', '1Y', '2Y'] %}
+            <button type="button" class="sc-range th-touch px-2.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200 {% if r == '1Y' %}on{% endif %}" data-range="{{ r }}">{{ r }}</button>
+            {% endfor %}
+            <button type="button" class="ml-2 th-touch px-2.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200" onclick="document.getElementById('scAll').click()">All</button>
+            <button type="button" class="th-touch px-2.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200" onclick="document.getElementById('scNone').click()">None</button>
+          </div>
           <div id="scTicks" class="w-full lg:w-72 shrink-0 grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-col gap-1 text-[15px] lg:text-[16px] overflow-y-auto" style="max-height:400px">
             {% for e in etfs %}
             <label class="sc-tick" style="--c:{{ e.color }}" title="{{ e.full_name }}">
@@ -169,6 +193,7 @@
             </label>
             {% endfor %}
           </div>
+          </div>{# /scFunds #}
         </div>
         <div class="sc-grip" data-grip="chart" title="drag to change the chart's height - double-click to reset" role="separator" aria-orientation="horizontal"></div>
         </div>

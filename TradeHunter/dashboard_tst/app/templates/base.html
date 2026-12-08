@@ -197,6 +197,27 @@
        inputs at 16 px so a phone does not zoom in on focus, a sideways-scroll helper for any page */
     .th-touch { min-height: 44px; }
     .th-scroll-x { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
+    /* v4.313 (MOBILE_DESIGN.md §3; user: "in the mobile page, the setting panel ... to be hide and only show up with a
+       button"): a SETTINGS PANEL. Below lg an element with class th-sheet is a bottom sheet, slid up by any button
+       carrying data-th-sheet-open="<its id>" and closed by data-th-sheet-close, the backdrop or Esc; at lg and up the
+       class does nothing (give the panel lg:contents / lg:flex to take its desktop place). The script is at the foot
+       of this file; a panel re-rendered by HTMX while open is re-opened. The Options page's older .vol-sheet is the
+       same pattern with its own ids. */
+    .th-sheet-back { position: fixed; inset: 0; z-index: 30; background: rgba(2,6,23,.55); }
+    @media (max-width: 1023.98px) {
+      .th-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 31; max-height: 82dvh; overflow-y: auto;
+                  overscroll-behavior: contain; background: var(--tv-panel); border-top: 1px solid var(--tv-border-2);
+                  border-radius: 14px 14px 0 0; padding: 0 .75rem calc(1rem + env(safe-area-inset-bottom));
+                  box-shadow: 0 -10px 30px rgba(0,0,0,.35); display: flex; flex-direction: column; gap: .6rem;
+                  transform: translateY(105%); visibility: hidden; transition: transform .22s ease, visibility 0s linear .22s; }
+      .th-sheet.is-open { transform: none; visibility: visible; transition: transform .22s ease; }
+      .th-sheet > * { flex-shrink: 0; }
+      .th-sheet-bar { position: sticky; top: 0; z-index: 2; background: var(--tv-panel); padding: .3rem 0 .35rem;
+                      border-bottom: 1px solid var(--tv-border); }
+      .th-sheet-grip { display: block; width: 2.5rem; height: 4px; margin: 0 auto .3rem; border-radius: 9999px; background: var(--tv-border-2); }
+      .th-sheet input, .th-sheet select { font-size: 16px; }
+    }
+    @media (min-width: 1024px) { .th-sheet-back { display: none; } }
     @media (max-width: 639.98px) {
       main table:not(.th-fixed) { display: block; overflow-x: auto; max-width: 100%; white-space: nowrap; }
       main input:not([type=checkbox]):not([type=radio]), main select, main textarea { font-size: 16px; }
@@ -594,6 +615,47 @@
   </main>
 {% endif %}
 <script>
+  /* v4.313: the shared bottom sheet (see .th-sheet in the styles above). One delegated handler, so a panel inside an
+     HTMX-swapped fragment (the Calendar's filters) works without binding again; a sheet open at the moment of a swap
+     is re-opened on the fresh element, without the slide, so a member can tap several filters in a row. */
+  (function () {
+    var wide = window.matchMedia('(min-width: 1024px)'), back = null, openId = null;
+    function backdrop() {
+      if (!back) { back = document.createElement('div'); back.className = 'th-sheet-back hidden'; back.addEventListener('click', closeAll); document.body.appendChild(back); }
+      return back;
+    }
+    function closeAll() {
+      openId = null;
+      document.querySelectorAll('.th-sheet.is-open').forEach(function (s) { s.classList.remove('is-open'); });
+      document.querySelectorAll('[data-th-sheet-open][aria-expanded="true"]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
+      if (back) back.classList.add('hidden');
+      document.body.classList.remove('overflow-hidden');
+    }
+    function open(id, btn, quiet) {
+      var s = document.getElementById(id); if (!s) return;
+      if (quiet) { s.style.transition = 'none'; }
+      s.classList.add('is-open'); openId = id;
+      if (quiet) { requestAnimationFrame(function () { s.style.transition = ''; }); }
+      backdrop().classList.remove('hidden');
+      if (btn) btn.setAttribute('aria-expanded', 'true');
+      if (!wide.matches) document.body.classList.add('overflow-hidden');
+    }
+    document.addEventListener('click', function (e) {
+      if (!e.target.closest) return;
+      var o = e.target.closest('[data-th-sheet-open]');
+      if (o) { e.preventDefault(); closeAll(); open(o.getAttribute('data-th-sheet-open'), o); return; }
+      if (e.target.closest('[data-th-sheet-close]')) closeAll();
+    });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && openId) closeAll(); });
+    document.addEventListener('htmx:afterSwap', function () {
+      if (!openId) return;
+      var s = document.getElementById(openId);
+      if (s && !s.classList.contains('is-open')) open(openId, document.querySelector('[data-th-sheet-open="' + openId + '"]'), true);
+      else if (!s) closeAll();
+    });
+    if (wide.addEventListener) wide.addEventListener('change', function () { if (wide.matches) closeAll(); });
+    window.thSheetClose = closeAll;
+  })();
   // Close any open header dropdown (<details>) when you click another one or click
   // away — native <details> stay open otherwise. Runs on capture so it fires before
   // the just-clicked summary toggles its own panel.
