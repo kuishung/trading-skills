@@ -126,6 +126,31 @@
             </button>
             {% endfor %}
           </div>
+          {# v4.314 (user: "a selector for user to select what assets is shown on the multichart ... per user ... list
+             all the ETF"): every fund of the set with a tick box, the member's picks saved in User.prefs #}
+          <details id="cdlFundsBox" class="relative text-[12px]">
+            <summary class="th-touch lg:min-h-0 px-2.5 py-1 rounded border border-slate-700 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 transition cursor-pointer select-none list-none inline-flex items-center gap-1.5" title="Which funds the grid shows - your own choice">
+              <span class="text-slate-500">Funds</span> <b id="cdlFundsN" class="tabular-nums text-slate-200">{{ multi_picks | length }}/{{ etfs | length }}</b> <span class="text-slate-500">&#9662;</span>
+            </summary>
+            <div class="lg:absolute lg:right-0 lg:top-full lg:z-20 lg:w-72 mt-2 lg:mt-1 rounded-lg border border-slate-700 bg-slate-900 shadow-xl p-2">
+              <div class="flex items-center justify-between gap-2 px-1 pb-1.5 border-b border-slate-800 mb-1.5">
+                <span class="text-slate-400">Shown on the grid</span>
+                <span class="flex items-center gap-1">
+                  <button type="button" id="cdlFundsAll" class="th-touch lg:min-h-0 px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200" title="show every fund">All</button>
+                  <button type="button" id="cdlFundsNone" class="th-touch lg:min-h-0 px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200" title="show none">None</button>
+                </span>
+              </div>
+              <div id="cdlFundsList" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-1 gap-x-2 gap-y-0.5 max-h-72 overflow-y-auto">
+                {% for e in (etfs | selectattr('index') | list) + (etfs | rejectattr('index') | list) %}
+                <label class="th-touch lg:min-h-0 flex items-center gap-1.5 px-1 py-1 rounded hover:bg-slate-800/60 cursor-pointer" title="{{ e.full_name }}">
+                  <input type="checkbox" class="cdl-fund accent-emerald-500" value="{{ e.symbol }}" {% if e.symbol in multi_picks %}checked{% endif %}>
+                  <span class="w-2 h-2 rounded-sm shrink-0" style="background:{{ e.color }}"></span>
+                  <b class="text-slate-200">{{ e.symbol }}</b> <span class="text-slate-500 truncate">{{ e.name }}</span>
+                </label>
+                {% endfor %}
+              </div>
+            </div>
+          </details>
           </div>{# /cdlSettings #}
           <span class="text-[12px] text-slate-500 flex items-center gap-2 flex-wrap">
             <span><b style="color:#ef4444">EMA20</b> <b style="color:#22c55e">EMA50</b> <b style="color:#a855f7">EMA300</b></span>
@@ -422,6 +447,25 @@
       '<div class="cdl-chart h-52 sm:h-56" data-sym="' + f.symbol + '"></div>';
     return card;
   }
+  // v4.314: the Funds picker - the ticked funds (saved per member through /sector/api/multi-picks), the grid rebuilt
+  function cdlPicks() { return Array.prototype.slice.call(document.querySelectorAll('.cdl-fund')).filter(function (i) { return i.checked; }).map(function (i) { return i.value; }); }
+  var cdlPickTimer = null;
+  function cdlPicksChanged() {
+    var picks = cdlPicks();
+    $('cdlFundsN').textContent = picks.length + '/' + document.querySelectorAll('.cdl-fund').length;
+    fetch('/sector/api/multi-picks', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'},
+                                       body: JSON.stringify({symbols: picks})}).catch(function () {});
+    clearTimeout(cdlPickTimer); cdlPickTimer = setTimeout(cdlReload, 350);   // several ticks in a row = one rebuild
+  }
+  var fundsList = $('cdlFundsList');
+  if (fundsList) {
+    fundsList.addEventListener('change', function (e) { if (e.target && e.target.classList.contains('cdl-fund')) cdlPicksChanged(); });
+    $('cdlFundsAll').addEventListener('click', function () { document.querySelectorAll('.cdl-fund').forEach(function (i) { i.checked = true; }); cdlPicksChanged(); });
+    $('cdlFundsNone').addEventListener('click', function () { document.querySelectorAll('.cdl-fund').forEach(function (i) { i.checked = false; }); cdlPicksChanged(); });
+    document.addEventListener('click', function (e) {   // a click outside closes the dropdown (desktop)
+      var box = $('cdlFundsBox'); if (box && box.open && !box.contains(e.target)) box.open = false;
+    });
+  }
   function cdlReload() {                       // v4.311: a new timeframe - drop the charts, fetch again
     Object.keys(CDL.charts).forEach(function (s) { try { CDL.charts[s].chart.remove(); } catch (e) {} });
     CDL.charts = {}; CDL.funds = []; CDL.loaded = false;
@@ -432,8 +476,12 @@
     if (CDL.loaded) { Object.keys(CDL.charts).forEach(function (s) { try { CDL.charts[s].chart.timeScale().fitContent(); } catch (e) {} }); return; }
     CDL.loaded = true;
     cdlPaintRange(); cdlApplyCols();
-    var tf = CDL.tf;
-    fetch('/sector/api/candles?tf=' + encodeURIComponent(tf), {credentials: 'same-origin'}).then(function (r) { return r.json(); }).then(function (j) {
+    var tf = CDL.tf, picks = cdlPicks();
+    if (!picks.length) {                         // v4.314: the member unticked every fund
+      $('cdlGrid').innerHTML = '<p class="text-[12px] text-slate-500 col-span-full px-1 py-2">No fund is ticked - open Funds in the settings and tick the ones to show.</p>';
+      return;
+    }
+    fetch('/sector/api/candles?tf=' + encodeURIComponent(tf) + '&symbols=' + encodeURIComponent(picks.join(',')), {credentials: 'same-origin'}).then(function (r) { return r.json(); }).then(function (j) {
       if (tf !== CDL.tf) return;                   // the timeframe changed while this read was in flight
       var grid = $('cdlGrid'); grid.innerHTML = '';
       CDL.funds = (j && j.funds) || [];

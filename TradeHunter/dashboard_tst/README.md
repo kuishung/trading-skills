@@ -227,6 +227,16 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-08 - v4.314: Multi Chart - a Funds picker, the member's own
+
+The user: *"i want a selector for user to select what assets is shown on the multichart, and this should be a per
+user function. list all the ETF"*. A **Funds** dropdown in the Multi Chart's settings lists every fund of the set
+(SPY, QQQ, then the eleven sectors, each with its colour and name) with a tick box, All / None, and the count
+(`n/13`). The picks are saved per member in `User.prefs["sector_multi_picks"]` (`POST /sector/api/multi-picks`;
+never picked = every fund; none ticked = an empty grid with a hint); the page asks `/sector/api/candles` only for
+its picks, so fewer Yahoo reads. On a phone the list sits inside the Settings sheet. Checked at phone and desktop
+width. Test: `test_sector_candles`.
+
 ### 2026-12-08 - v4.313: on a phone, a settings panel hides behind a button (the shared bottom sheet)
 
 The user: *"in the mobile page, the setting panel such as [the Multi Chart toolbar, the Sector Chart's fund list, the

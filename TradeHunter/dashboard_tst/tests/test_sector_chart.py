@@ -136,7 +136,7 @@ def test_the_ticked_funds_are_remembered_per_member(engine, user, monkeypatch):
 
     def checked(html):
         import re
-        return re.findall(r'value="([A-Z]+)" checked', html)
+        return re.findall(r'<input type="checkbox" value="([A-Z]+)" checked', html)   # the Sector Chart's boxes only (v4.314: the Multi Chart has its own)
 
     try:
         c = _client(engine, user.id)

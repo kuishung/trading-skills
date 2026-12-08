@@ -108,8 +108,57 @@ def sector_home(request: Request, tab: str = "", user: User = Depends(require_us
          "tab": "multi" if tab in ("multi", "candles") else ("chart" if tab == "chart" else "rrg"),
          "periods": [{"key": k, "days": n, "group": g} for k, n, g in sc.PERIODS],
          "default_period": sc.DEFAULT_PERIOD, "default_group": sc.DEFAULT_GROUP,
-         "ticked": _sector_ticked(user)},
+         "ticked": _sector_ticked(user),
+         "multi_picks": _multi_picks(user)},                 # v4.314: the funds the member shows on the Multi Chart
     )
+
+
+MULTI_PREF = "sector_multi_picks"     # User.prefs: the funds shown on the Multi Chart (v4.314); absent = every fund
+
+
+def _multi_picks(user: User) -> list[str]:
+    """v4.314 (user: "a selector for user to select what assets is shown on the multichart, and this should be a per
+    user function. list all the ETF"): the member's picks, in the grid's order (SPY, QQQ, then the sectors); every
+    fund for a member who has never picked. An empty saved list is kept (= none shown)."""
+    from ..services import sector_chart as sc
+
+    prefs = getattr(user, "prefs", None) or {}
+    saved = prefs.get(MULTI_PREF)
+    order = list(CANDLE_FIRST) + [s for s in sc.ETF_SYMBOLS if s not in CANDLE_FIRST]
+    if not isinstance(saved, list):
+        return order
+    keep = {str(s).strip().upper() for s in saved}
+    return [s for s in order if s in keep]
+
+
+@router.post("/api/multi-picks")
+def sector_api_multi_picks(
+    payload: dict = Body(...),
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    """v4.314: remember which funds the member shows on the Multi Chart - ``{"symbols": [...]}``, unknown symbols
+    dropped, an empty list kept (= none shown); anything else clears the memory (= every fund again)."""
+    from ..services import sector_chart as sc
+
+    u = db.get(User, user.id)
+    if u is None:
+        return {"ok": False}
+    syms = payload.get("symbols")
+    prefs = dict(u.prefs or {})
+    if isinstance(syms, list):
+        known = set(sc.ETF_SYMBOLS)
+        seen: list[str] = []
+        for s in syms:
+            s = str(s).strip().upper()
+            if s in known and s not in seen:
+                seen.append(s)
+        prefs[MULTI_PREF] = seen
+    else:
+        prefs.pop(MULTI_PREF, None)
+    u.prefs = prefs
+    db.commit()
+    return {"ok": True, "symbols": _multi_picks(u)}
 
 
 TICKED_PREF = "sector_chart_ticked"   # User.prefs: the funds ticked on the Sector Chart (v4.258)

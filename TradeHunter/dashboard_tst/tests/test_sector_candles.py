@@ -106,3 +106,33 @@ def test_weekly_and_monthly_candles_are_resampled_from_a_longer_daily_read(engin
     assert [b["time"] for b in mo] == ["2026-01-05", "2026-02-02", "2026-03-02"]       # 70 days reach mid-March
     assert mo[0]["open"] == 100.0 and mo[0]["close"] == daily[19]["close"] and mo[0]["high"] == daily[19]["high"]
     assert m["funds"][0]["last"] == mo[-1]["close"]
+
+
+def test_the_funds_shown_on_the_multi_chart_are_the_members_own_choice(engine, db, user, monkeypatch):
+    """v4.314 (the user: "a selector for user to select what assets is shown on the multichart, and this should be
+    a per user function. list all the ETF"): every fund listed with a tick box; the picks saved in User.prefs."""
+    from app import models
+
+    monkeypatch.setattr(prices, "fetch_daily_ohlc", lambda sym, rng="2y": list(BARS))
+    try:
+        c = _client(engine, user.id)
+        html = c.get("/sector?tab=multi").text
+        assert 'id="cdlFundsBox"' in html and html.count('class="cdl-fund') == len(sc.ETFS) and 'id="cdlFundsN"' in html
+        assert ">13/13<" in html and html.count("checked>") >= len(sc.ETFS)         # never picked = every fund
+        assert html.index('value="SPY"') < html.index('value="QQQ"') < html.index('value="XLK"')   # the grid's order
+        assert "&symbols=' + encodeURIComponent(picks.join(','))" in html            # the page asks only for its picks
+
+        r = c.post("/sector/api/multi-picks", json={"symbols": ["xlk", "QQQ", "NOPE", "QQQ"]})
+        assert r.json() == {"ok": True, "symbols": ["QQQ", "XLK"]}
+        db.expire_all()
+        assert db.get(models.User, user.id).prefs["sector_multi_picks"] == ["XLK", "QQQ"]
+        html = c.get("/sector?tab=multi").text
+        assert ">2/13<" in html
+        assert 'class="cdl-fund accent-emerald-500" value="QQQ" checked' in html
+        assert 'class="cdl-fund accent-emerald-500" value="SPY" checked' not in html
+
+        assert c.post("/sector/api/multi-picks", json={"symbols": []}).json()["symbols"] == []   # none = kept
+        assert ">0/13<" in c.get("/sector?tab=multi").text
+        assert c.post("/sector/api/multi-picks", json={"symbols": None}).json()["symbols"][:2] == ["SPY", "QQQ"]   # cleared = all
+    finally:
+        app.dependency_overrides.clear()
