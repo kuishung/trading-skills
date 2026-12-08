@@ -336,14 +336,17 @@ def holdings_table(etf: str, *, cap: int = RETURN_CAP) -> dict:
     hold = eh.holdings(sym)
     ind_map, ind_state = industry_map()
     rows = sorted(hold.get("rows") or [], key=lambda r: -(r.get("weight") or 0.0))
-    priced = rows[:cap]
+    # v4.317: a holding listed abroad (the issuer's own ticker, e.g. "6861 JP") has no US chart - listed, never priced
+    priceable = [r for r in rows if not r.get("foreign")]
+    priced = priceable[:cap]
     bars = _fetch_many([eh.chart_symbol(r["symbol"]) for r in priced], _HOLD_RNG)
+    priced_syms = {r["symbol"] for r in priced}
     out_rows = []
-    for i, r in enumerate(rows):
+    for r in rows:
         info = ind_map.get(r["symbol"]) or {}
-        dates, closes = (bars.get(eh.chart_symbol(r["symbol"])) or ([], [])) if i < len(priced) else ([], [])
+        dates, closes = (bars.get(eh.chart_symbol(r["symbol"])) or ([], [])) if r["symbol"] in priced_syms else ([], [])
         out_rows.append({
-            "symbol": r["symbol"], "chart_symbol": eh.chart_symbol(r["symbol"]),
+            "symbol": r["symbol"], "chart_symbol": eh.chart_symbol(r["symbol"]), "foreign": bool(r.get("foreign")),
             "name": info.get("company") or (r.get("name") or "").title(),
             "weight": r.get("weight"),
             "sector": info.get("sector"), "industry": info.get("industry"),
@@ -352,10 +355,10 @@ def holdings_table(etf: str, *, cap: int = RETURN_CAP) -> dict:
             "ret": {k: (round(v, 2) if v is not None else None) for k, v in returns(closes).items()}
                    if closes else None,
         })
-    names = dict(ETFS)
+    fund = multi_fund(sym)          # v4.317: an industry fund's short + full name too (the window said "ITB · ITB")
     return {
-        "etf": sym, "name": names.get(sym, sym), "full_name": ETF_FULL_NAMES.get(sym, sym),
+        "etf": sym, "name": fund["name"], "full_name": fund["full_name"],
         "as_of": hold.get("as_of"), "source": hold.get("source"), "stale": hold.get("stale"),
         "error": hold.get("error"), "industry_state": ind_state,
-        "capped": cap if len(rows) > cap else None, "n": len(rows), "rows": out_rows,
+        "capped": cap if len(priceable) > cap else None, "n": len(rows), "rows": out_rows,
     }

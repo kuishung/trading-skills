@@ -8,6 +8,15 @@ Two questions, two sources, joined on the ticker:
     issuer knows. State Street publishes a daily holdings workbook for every SPDR
     (the eleven sector funds and SPY); Invesco serves QQQ's book as JSON.
 
+    v4.317 (the industry ETFs of the Multi / Sector Chart, 2026-12-08): one reader per
+    issuer - State Street (the SPDR industry funds too), Invesco by CUSIP (TAN, PEJ),
+    iShares (a plain ``latest-holdings.csv`` per product id), VanEck (an xlsx behind a
+    cookie check - a cookie jar, no JavaScript), Global X (a dated CSV on its assets
+    host), First Trust (the holdings page's HTML table) and Vanguard (month-end JSON
+    by portfolio id). A holding listed abroad keeps the issuer's own ticker ("6861 JP")
+    and is flagged ``foreign`` so the price join skips it. U.S. Global (JETS) blocks
+    automated reads, so that fund says so instead of a book.
+
     Deliberately NOT inferred from a screener's sector filter, which would have
     been one request: Finviz's "Technology ∩ S&P 500" returns 86 names against
     XLK's ~70 real holdings, so the panel would have listed tickers the fund does
@@ -29,12 +38,16 @@ there is one, otherwise the panel shows a reason instead of an error page.
 """
 from __future__ import annotations
 
+import csv
 import datetime as _dt
+import html as _html
+import http.cookiejar
 import io
 import json
 import re
 import threading
 import time
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
@@ -50,8 +63,30 @@ _INVESCO_URL = ("https://dng-api.invesco.com/cache/v1/accounts/en_US/shareclasse
 
 # Which issuer publishes which fund's book.
 _SSGA_FUNDS = frozenset({"XLK", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "XLU",
-                         "XLB", "XLRE", "XLC", "SPY"})
+                         "XLB", "XLRE", "XLC", "SPY",
+                         # v4.317: the SPDR industry funds - the same daily workbook URL
+                         "XBI", "XPH", "KBE", "KRE", "KIE", "XRT", "XHB", "XOP", "XME"})
 _INVESCO_FUNDS = frozenset({"QQQ"})
+# v4.317: Invesco's holdings API answers QQQ by ticker but only by CUSIP for the others (a ticker
+# gives HTTP 500); the CUSIP is the <meta name="cusip"> of the fund's product page.
+_INVESCO_CUSIP = {"TAN": "46138G706", "PEJ": "46137V720"}
+# v4.317: iShares - the product id decides the fund (a wrong id quietly serves ANOTHER fund with
+# status 200, so these were each checked against line 1 of the file, the fund's name).
+_ISHARES_ID = {"SOXX": 239705, "IGV": 239771, "IBB": 239699, "IHI": 239516, "IHF": 239510,
+               "IAI": 239504, "ITB": 239512, "ITA": 239502, "IYT": 239501, "ICLN": 239738}
+_ISHARES_URL = "https://www.ishares.com/us/products/{pid}/fund/latest-holdings.csv"
+_VANECK_FUNDS = frozenset({"SMH", "OIH", "GDX", "SLX", "MOO"})
+_VANECK_URL = "https://www.vaneck.com/us/en/etf/equity/{sym}/holdings/download/xlsx/"
+_GLOBALX_FUNDS = frozenset({"BOTZ", "URA", "SIL", "COPX", "LIT", "SOCL", "PAVE"})
+_GLOBALX_URL = "https://assets.globalxetfs.com/funds/holdings/{sym}_full-holdings_{ymd}.csv"
+_FIRSTTRUST_FUNDS = frozenset({"SKYY", "CIBR", "FDN"})
+_FIRSTTRUST_URL = "https://www.ftportfolios.com/Retail/Etf/EtfHoldings.aspx?Ticker={sym}"
+_VANGUARD_PORT = {"VNQ": "0986"}         # Vanguard's portfolio id ("portId" on the fund's page)
+_VANGUARD_URL = "https://advisors.vanguard.com/investments/products/api/funds/{port}/holdings/latest"
+# Funds whose issuer cannot be read by a plain request (checked 2026-12-08): the reason shown instead.
+_NO_SOURCE = {
+    "JETS": "U.S. Global's site blocks automated reads, so JETS's holdings cannot be fetched.",
+}
 
 # Which Finviz index covers every holding of a fund, for the performance join.
 _PERF_INDEX = {"QQQ": "idx_ndx"}          # every SPDR: idx_sp500
@@ -133,9 +168,17 @@ def _write_json(path, obj) -> None:
         pass
 
 
-def _download(url: str, accept: str) -> bytes:
+def _download(url: str, accept: str, *, cookies: bool = False, timeout: float = 25) -> bytes:
+    """One GET. ``cookies=True`` (v4.317, VanEck) runs it through a fresh cookie jar: the site
+    answers the download with a redirect to ``?cken=true`` that sets a cookie and redirects back,
+    and a jar-less client ends on an empty 302. No JavaScript is involved."""
     req = urllib.request.Request(url, headers={"User-Agent": _UA, "Accept": accept})
-    with urllib.request.urlopen(req, timeout=25) as resp:
+    if cookies:
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        resp = opener.open(req, timeout=timeout)
+    else:
+        resp = urllib.request.urlopen(req, timeout=timeout)
+    with resp:
         blob = resp.read(_MAX_DOWNLOAD + 1)
     if len(blob) > _MAX_DOWNLOAD:
         raise ValueError("holdings file unexpectedly large")
@@ -232,7 +275,8 @@ def _ssga(sym: str) -> dict:
 # (cash, pending dividends, collateral) and SYN (the future's synthetic contra
 # line). A common-stock-only filter would have silently dropped ASML, ARM and PDD,
 # three real Nasdaq-100 companies; an equity allow-list keeps them and nothing else.
-_INVESCO_EQUITY_TYPES = frozenset({"COM", "ADR", "DRNY"})
+# v4.317: + DR, the depositary receipts TAN carries (foreign names listed in the US).
+_INVESCO_EQUITY_TYPES = frozenset({"COM", "ADR", "DRNY", "DR"})
 
 
 def _is_future_ticker(tick: str) -> bool:
@@ -243,24 +287,265 @@ def _is_future_ticker(tick: str) -> bool:
 
 
 def _invesco(sym: str) -> dict:
-    data = json.loads(_download(_INVESCO_URL.format(sym=sym), "application/json")
-                      .decode("utf-8"))
+    cusip = _INVESCO_CUSIP.get(sym)
+    url = (_INVESCO_URL.format(sym=cusip).replace("idType=ticker", "idType=cusip") if cusip
+           else _INVESCO_URL.format(sym=sym))
+    return _parse_invesco(json.loads(_download(url, "application/json").decode("utf-8")), sym)
+
+
+def _parse_invesco(data: dict, sym: str) -> dict:
+    """v4.317: split from ``_invesco`` for the tests. A ticker that is not US-shaped ("3800", "BCPG-R" -
+    TAN's Hong Kong / Taiwan / Thai lines) is a foreign listing: kept with its weight, never priced."""
     out = []
     for h in data.get("holdings") or []:
         if (h.get("securityTypeCode") or "").upper() not in _INVESCO_EQUITY_TYPES:
             continue
-        tick = _norm(h.get("ticker") or "")
-        if not tick or _is_future_ticker(tick):
+        raw = (h.get("ticker") or "").strip()
+        tick = _norm(raw)
+        if tick and _is_future_ticker(tick):
             continue
-        w = _float(h.get("percentageOfTotalNetAssets"))
-        if w is None or w <= 0:
-            continue
-        out.append({"symbol": tick, "name": (h.get("issuerName") or "").strip(),
-                    "weight": w})
+        row = _row(raw, h.get("issuerName") or "", _float(h.get("percentageOfTotalNetAssets")), not tick)
+        if row:
+            out.append(row)
     if not out:
         raise ValueError("no holdings parsed")
     return {"symbol": sym, "as_of": data.get("effectiveDate"), "source": "Invesco",
             "rows": out}
+
+
+# ── v4.317: the other issuers ───────────────────────────────────────────────
+
+def _row(raw: str, name: str, weight: float | None, foreign: bool) -> dict | None:
+    """One holding as the panel keeps it. A US-listed name goes through ``_norm`` (and the futures
+    backstop); a holding listed abroad keeps the issuer's own ticker ("6861 JP", "BAYN GR",
+    "HO.FP") and is flagged ``foreign`` - listed with its weight, never priced (no US chart)."""
+    if weight is None or weight <= 0:
+        return None
+    if foreign:
+        tick = (raw or "").strip().upper()
+        if not tick:
+            return None
+        return {"symbol": tick, "name": (name or "").strip(), "weight": weight, "foreign": True}
+    tick = _norm(raw)
+    if not tick or tick == "-" or _is_future_ticker(tick):
+        return None
+    return {"symbol": tick, "name": (name or "").strip(), "weight": weight}
+
+
+def _pct(v) -> float | None:
+    return _float(str(v).replace("%", "")) if v not in (None, "") else None
+
+
+_US_EXCHANGE = re.compile(r"NASDAQ|NYSE|NEW YORK|CBOE|BATS|NO MARKET", re.I)
+
+
+def _parse_ishares(text: str, sym: str) -> dict:
+    """iShares' ``latest-holdings.csv``: 9 preamble lines (line 2 ``Fund Holdings as of,"Dec 07, 2026"``),
+    a header starting ``Ticker,`` (``Weight (%)`` - or ``Market Weight`` on IAI), the rows, a blank
+    line, then a multi-line disclaimer. Equities only (``Asset Class``); a holding whose ``Exchange``
+    is not a US one is a foreign listing (every Currency is USD-converted, and Location is the
+    company's country, which would wrongly flag a US-listed ADR such as CSIQ)."""
+    lines = text.splitlines()
+    as_of = None
+    for ln in lines[:12]:
+        m = re.search(r'Fund Holdings as of,"?([A-Za-z]{3} \d{1,2}, \d{4})', ln)
+        if m:
+            try:
+                as_of = _dt.datetime.strptime(m.group(1), "%b %d, %Y").date().isoformat()
+            except ValueError:
+                pass
+    hdr = next((i for i, ln in enumerate(lines) if ln.startswith("Ticker,")), None)
+    if hdr is None:
+        raise ValueError("holdings header not found")
+    body = []
+    for ln in lines[hdr:]:
+        if not ln.strip():
+            break
+        body.append(ln)
+    out = []
+    for r in csv.DictReader(io.StringIO("\n".join(body))):
+        if (r.get("Asset Class") or "").strip() != "Equity":
+            continue
+        raw = (r.get("Ticker") or "").strip()
+        if raw in ("", "-"):
+            continue
+        w = _float(r.get("Weight (%)") if "Weight (%)" in r else r.get("Market Weight"))
+        row = _row(raw, r.get("Name") or "", w, not _US_EXCHANGE.search(r.get("Exchange") or ""))
+        if row:
+            out.append(row)
+    if not out:
+        raise ValueError("no holdings parsed")
+    return {"symbol": sym, "as_of": as_of, "source": "iShares", "rows": out}
+
+
+def _ishares(sym: str) -> dict:
+    text = _download(_ISHARES_URL.format(pid=_ISHARES_ID[sym]), "text/csv,*/*").decode("utf-8-sig", "replace")
+    if text.lstrip().startswith("<"):
+        raise ValueError("iShares answered a web page, not the holdings file")
+    return _parse_ishares(text, sym)
+
+
+def _parse_vaneck(rows: list[dict[str, str]], sym: str) -> dict:
+    """VanEck's daily workbook (``_xlsx_rows``): row 1 ``Daily Holdings (%)  12/07/2026``, a header
+    with ``Ticker`` / ``Holding Name`` / ``Asset Class`` / ``% of Net Assets`` ("15.94%"), cash lines
+    (``Cash Bal`` per currency, ``Cash``) and a disclaimer last. Stocks only; a ticker with a space
+    is a foreign listing ("BAYN GR")."""
+    as_of = None
+    for r in rows[:4]:
+        for v in r.values():
+            m = re.search(r"(\d{2})/(\d{2})/(\d{4})", v)
+            if m:
+                as_of = f"{m.group(3)}-{m.group(1)}-{m.group(2)}"
+    hdr = next((i for i, r in enumerate(rows) if "Ticker" in r.values() and "% of Net Assets" in r.values()), None)
+    if hdr is None:
+        raise ValueError("holdings header not found")
+    col = {v: k for k, v in rows[hdr].items()}
+    out = []
+    for r in rows[hdr + 1:]:
+        if (r.get(col.get("Asset Class", ""), "") or "").strip() != "Stock":
+            continue
+        raw = (r.get(col["Ticker"], "") or "").strip()
+        row = _row(raw, r.get(col.get("Holding Name", ""), ""), _pct(r.get(col["% of Net Assets"], "")), " " in raw)
+        if row:
+            out.append(row)
+    if not out:
+        raise ValueError("no holdings parsed")
+    return {"symbol": sym, "as_of": as_of, "source": "VanEck", "rows": out}
+
+
+def _vaneck(sym: str) -> dict:
+    blob = _download(_VANECK_URL.format(sym=sym.lower()), "*/*", cookies=True, timeout=30)
+    return _parse_vaneck(_xlsx_rows(blob), sym)
+
+
+def _parse_globalx(text: str, sym: str) -> dict:
+    """Global X's full-holdings CSV: line 2 ``Fund Holdings Data as of 12/07/2026``, a header starting
+    ``% of Net Assets,Ticker,Name,...``, rows in no particular order, a quoted disclaimer last. A line
+    with no ticker is cash / a currency / a payable (weights can be negative); a ticker with a space
+    is a foreign listing ("6861 JP", "CCO CN")."""
+    lines = text.splitlines()
+    as_of = None
+    for ln in lines[:4]:
+        m = re.search(r"as of (\d{2})/(\d{2})/(\d{4})", ln)
+        if m:
+            as_of = f"{m.group(3)}-{m.group(1)}-{m.group(2)}"
+    hdr = next((i for i, ln in enumerate(lines) if ln.startswith("% of Net Assets")), None)
+    if hdr is None:
+        raise ValueError("holdings header not found")
+    out = []
+    for r in csv.DictReader(io.StringIO("\n".join(lines[hdr:]))):
+        w = _float(r.get("% of Net Assets"))
+        raw = (r.get("Ticker") or "").strip()
+        if w is None or not raw:
+            continue
+        row = _row(raw, r.get("Name") or "", w, " " in raw)
+        if row:
+            out.append(row)
+    if not out:
+        raise ValueError("no holdings parsed")
+    out.sort(key=lambda h: -h["weight"])
+    return {"symbol": sym, "as_of": as_of, "source": "Global X", "rows": out}
+
+
+def _globalx(sym: str) -> dict:
+    """The file name carries the holdings date and today's is not up until the evening: step back a
+    day at a time (a week at most) until one answers."""
+    today = _dt.date.today()
+    for back in range(0, 8):
+        d = today - _dt.timedelta(days=back)
+        try:
+            blob = _download(_GLOBALX_URL.format(sym=sym.lower(), ymd=d.strftime("%Y%m%d")), "text/csv,*/*")
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                continue
+            raise
+        return _parse_globalx(blob.decode("utf-8-sig", "replace"), sym)
+    raise ValueError("no Global X holdings file in the last week")
+
+
+_FT_FOREIGN = re.compile(r"^[A-Z0-9]+\.[A-Z]{2}$")       # HO.FP, 4704.JP, OTEX.CN
+_TAGS = re.compile(r"<[^>]+>")
+
+
+def _parse_firsttrust(page: str, sym: str) -> dict:
+    """First Trust's holdings page: the one ``<table class="fundSilverGrid">`` - Security Name |
+    Identifier | CUSIP | Classification | Shares | Market Value | Weighting ("4.40%"); cash lines
+    carry a ``$USD``-style identifier; "Holdings of the Fund as of 12/7/2026" above it."""
+    as_of = None
+    m = re.search(r"as of (\d{1,2})/(\d{1,2})/(\d{4})", page)
+    if m:
+        as_of = f"{m.group(3)}-{int(m.group(1)):02d}-{int(m.group(2)):02d}"
+    t = re.search(r'<table[^>]*class="[^"]*fundSilverGrid[^"]*"[^>]*>(.*?)</table>', page, re.S | re.I)
+    if not t:
+        raise ValueError("holdings table not found")
+    out = []
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", t.group(1), re.S | re.I):
+        cells = [_html.unescape(_TAGS.sub("", c)).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S | re.I)]
+        if len(cells) < 7:
+            continue
+        name, ident, weight = cells[0], cells[1].upper(), _pct(cells[6])
+        if not ident or ident.startswith("$") or weight is None:
+            continue
+        row = _row(ident, name, weight, bool(_FT_FOREIGN.match(ident)))
+        if row:
+            out.append(row)
+    if not out:
+        raise ValueError("no holdings parsed")
+    return {"symbol": sym, "as_of": as_of, "source": "First Trust", "rows": out}
+
+
+def _firsttrust(sym: str) -> dict:
+    """The page stalls now and then (a read that hangs, then answers in 2 s on the retry)."""
+    last: Exception | None = None
+    for _attempt in range(3):
+        try:
+            page = _download(_FIRSTTRUST_URL.format(sym=sym), "text/html,*/*", timeout=20).decode("utf-8", "replace")
+            return _parse_firsttrust(page, sym)
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            last = exc
+    raise last or ValueError("First Trust did not answer")
+
+
+def _parse_vanguard(data: dict, sym: str) -> dict:
+    """Vanguard's holdings JSON: ``latestEffectiveDate`` names the month-end and keys the block whose
+    ``equity`` list has ``ticker`` / ``holdingName`` / ``percentOfFunds``. Month-end, not daily - the
+    source says so."""
+    as_of = data.get("latestEffectiveDate")
+    block = data.get(as_of) or {} if as_of else {}
+    out = []
+    for h in block.get("equity") or []:
+        row = _row(h.get("ticker") or "", h.get("holdingName") or "", _float(h.get("percentOfFunds")), False)
+        if row:
+            out.append(row)
+    if not out:
+        raise ValueError("no holdings parsed")
+    out.sort(key=lambda r: -r["weight"])
+    return {"symbol": sym, "as_of": as_of, "source": "Vanguard (month-end)", "rows": out}
+
+
+def _vanguard(sym: str) -> dict:
+    data = json.loads(_download(_VANGUARD_URL.format(port=_VANGUARD_PORT[sym]), "application/json").decode("utf-8"))
+    return _parse_vanguard(data, sym)
+
+
+def reader_for(sym: str):
+    """The issuer reader for a fund, or None when no source is wired."""
+    s = (sym or "").strip().upper()
+    if s in _SSGA_FUNDS:
+        return _ssga
+    if s in _INVESCO_FUNDS or s in _INVESCO_CUSIP:
+        return _invesco
+    if s in _ISHARES_ID:
+        return _ishares
+    if s in _VANECK_FUNDS:
+        return _vaneck
+    if s in _GLOBALX_FUNDS:
+        return _globalx
+    if s in _FIRSTTRUST_FUNDS:
+        return _firsttrust
+    if s in _VANGUARD_PORT:
+        return _vanguard
+    return None
 
 
 _HOLD_MEM: dict[str, tuple[float, dict]] = {}
@@ -276,8 +561,9 @@ def holdings(etf: str) -> dict:
     sym = (etf or "").strip().upper()
     base = {"symbol": sym, "as_of": None, "source": None, "rows": [],
             "error": None, "stale": False}
-    if sym not in _SSGA_FUNDS and sym not in _INVESCO_FUNDS:
-        return {**base, "error": f"No holdings source is wired for {sym or 'this fund'}."}
+    reader = reader_for(sym)
+    if reader is None:
+        return {**base, "error": _NO_SOURCE.get(sym) or f"No holdings source is wired for {sym or 'this fund'}."}
 
     now = time.time()
     hit = _HOLD_MEM.get(sym)
@@ -290,7 +576,7 @@ def holdings(etf: str) -> dict:
         _HOLD_MEM[sym] = (float(disk["fetched_at"]), data)
         return data
     try:
-        fresh = _ssga(sym) if sym in _SSGA_FUNDS else _invesco(sym)
+        fresh = reader(sym)
     except Exception:  # noqa: BLE001
         if disk and disk.get("rows"):
             return {**base, **disk, "stale": True}

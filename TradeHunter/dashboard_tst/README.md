@@ -227,6 +227,26 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-08 - v4.317: holdings for the industry ETFs - a reader per issuer
+
+The user opened ITB's holdings window and saw "ITB · ITB - No holdings source is wired for ITB." Two fixes.
+**The name:** `holdings_table` now names the fund through `multi_fund` (short + full name), so the window's
+header reads "ITB · Home construction". **The holdings:** `services/etf_holdings.py` has a reader for every
+issuer of the 38 industry funds (`reader_for(sym)`), each checked against the issuer's live file on 2026-12-08:
+State Street's daily workbook for the nine SPDR industry funds (same URL as the sector set); **Invesco by CUSIP**
+for TAN / PEJ (the API answers QQQ by ticker but HTTP 500 for the others; the CUSIP is the product page's
+`<meta name="cusip">`); **iShares** - the plain `https://www.ishares.com/us/products/<id>/fund/latest-holdings.csv`
+per product id (the old `.ajax?fileType=csv` URL now serves the web page with status 200; a wrong id quietly
+serves another fund, so every id was checked against the file's first line; IAI's weight column is
+`Market Weight`); **VanEck** - the daily xlsx behind a cookie check (`_download(cookies=True)`, a fresh cookie
+jar, no JavaScript; the stdlib xlsx reader); **Global X** - the dated CSV on `assets.globalxetfs.com`, stepping
+back a day until one answers; **First Trust** - the holdings page's `fundSilverGrid` HTML table (3 tries, the
+page stalls now and then); **Vanguard** - the month-end JSON by portfolio id (VNQ = 0986; the source says
+"month-end"). **JETS has no source**: U.S. Global's site blocks automated reads (Cloudflare), and the window says
+so. A holding listed abroad keeps the issuer's own ticker ("6861 JP", "BAYN GR", "HO.FP"), is flagged
+`foreign`, listed with its weight and never priced (no US chart); the price cap counts US lines only. Tests:
+`test_etf_holdings_readers` (each parser on a sample of the issuer's layout, the registry, the table).
+
 ### 2026-12-08 - v4.316: Sector Chart - the fund list like the Multi Chart's
 
 The user: *"in sector chart i need the funds to be listed like those in multi chart"*. The Sector Chart's tick
