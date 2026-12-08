@@ -117,8 +117,9 @@ def test_the_funds_shown_on_the_multi_chart_are_the_members_own_choice(engine, d
     try:
         c = _client(engine, user.id)
         html = c.get("/sector?tab=multi").text
-        assert 'id="cdlFundsBox"' in html and html.count('class="cdl-fund') == len(sc.ETFS) and 'id="cdlFundsN"' in html
-        assert ">13/13<" in html and html.count("checked>") >= len(sc.ETFS)         # never picked = every fund
+        total = len(sc.MULTI_SYMBOLS)
+        assert 'id="cdlFundsBox"' in html and html.count('class="cdl-fund') == total and 'id="cdlFundsN"' in html
+        assert f">13/{total}<" in html and html.count("checked>") >= len(sc.ETFS)   # never picked = the sector set
         assert html.index('value="SPY"') < html.index('value="QQQ"') < html.index('value="XLK"')   # the grid's order
         assert "&symbols=' + encodeURIComponent(picks.join(','))" in html            # the page asks only for its picks
 
@@ -127,12 +128,43 @@ def test_the_funds_shown_on_the_multi_chart_are_the_members_own_choice(engine, d
         db.expire_all()
         assert db.get(models.User, user.id).prefs["sector_multi_picks"] == ["XLK", "QQQ"]
         html = c.get("/sector?tab=multi").text
-        assert ">2/13<" in html
-        assert 'class="cdl-fund accent-emerald-500" value="QQQ" checked' in html
-        assert 'class="cdl-fund accent-emerald-500" value="SPY" checked' not in html
+        assert f">2/{total}<" in html
+        assert 'class="cdl-fund accent-emerald-500" data-set="sector" value="QQQ" checked' in html
+        assert 'class="cdl-fund accent-emerald-500" data-set="sector" value="SPY" checked' not in html
 
         assert c.post("/sector/api/multi-picks", json={"symbols": []}).json()["symbols"] == []   # none = kept
-        assert ">0/13<" in c.get("/sector?tab=multi").text
+        assert f">0/{total}<" in c.get("/sector?tab=multi").text
         assert c.post("/sector/api/multi-picks", json={"symbols": None}).json()["symbols"][:2] == ["SPY", "QQQ"]   # cleared = all
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_the_industry_etfs_are_a_separate_list_the_member_may_pick(engine, db, user, monkeypatch):
+    """v4.315 (the user: "i need to be able to select other ETF such as SOXX, can you list the major ETFs by
+    industry. Separate it from the original list"): a second section grouped by sector; none on by default; a
+    picked one is saved and charted after the sector set; the Sector Chart's own list is untouched."""
+    monkeypatch.setattr(prices, "fetch_daily_ohlc", lambda sym, rng="2y": list(BARS))
+    assert "SOXX" in sc.INDUSTRY_SYMBOLS and "SOXX" not in sc.ETF_SYMBOLS       # separate from the original list
+    assert not set(sc.INDUSTRY_SYMBOLS) & set(sc.ETF_SYMBOLS) and len(set(sc.INDUSTRY_SYMBOLS)) == len(sc.INDUSTRY_SYMBOLS)
+    assert sc.multi_fund("SOXX")["group"] == "Technology" and sc.multi_fund("XLK")["group"] == ""
+    try:
+        c = _client(engine, user.id)
+        html = c.get("/sector?tab=multi").text
+        assert ">Sector set<" in html and ">Industry ETFs<" in html and html.count('class="cdl-set') == 4
+        for g in sc.INDUSTRY_GROUPS:
+            assert f">{g}</div>" in html
+        assert 'data-set="industry" value="SOXX" >' in html                          # offered, not ticked
+        assert html.index('value="XLRE"') < html.index(">Industry ETFs<") < html.index('value="SOXX"')
+
+        r = c.post("/sector/api/multi-picks", json={"symbols": ["SOXX", "SPY", "GDX"]})
+        assert r.json()["symbols"] == ["SPY", "SOXX", "GDX"]                        # the sector set first
+        html = c.get("/sector?tab=multi").text
+        assert 'data-set="industry" value="SOXX" checked' in html and f">3/{len(sc.MULTI_SYMBOLS)}<" in html
+
+        j = c.get("/sector/api/candles?symbols=GDX,SOXX,SPY").json()
+        assert [f["symbol"] for f in j["funds"]] == ["SPY", "SOXX", "GDX"]
+        soxx = j["funds"][1]
+        assert soxx["name"] == "iShares Semiconductor ETF" and soxx["group"] == "Technology" and len(soxx["bars"]) == len(BARS)
+        assert len(c.get("/sector/api/candles").json()["funds"]) == len(sc.ETFS)   # no symbols = the sector set alone
     finally:
         app.dependency_overrides.clear()

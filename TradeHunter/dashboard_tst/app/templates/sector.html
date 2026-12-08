@@ -130,23 +130,47 @@
              all the ETF"): every fund of the set with a tick box, the member's picks saved in User.prefs #}
           <details id="cdlFundsBox" class="relative text-[12px]">
             <summary class="th-touch lg:min-h-0 px-2.5 py-1 rounded border border-slate-700 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 transition cursor-pointer select-none list-none inline-flex items-center gap-1.5" title="Which funds the grid shows - your own choice">
-              <span class="text-slate-500">Funds</span> <b id="cdlFundsN" class="tabular-nums text-slate-200">{{ multi_picks | length }}/{{ etfs | length }}</b> <span class="text-slate-500">&#9662;</span>
+              <span class="text-slate-500">Funds</span> <b id="cdlFundsN" class="tabular-nums text-slate-200">{{ multi_picks | length }}/{{ multi_total }}</b> <span class="text-slate-500">&#9662;</span>
             </summary>
-            <div class="lg:absolute lg:right-0 lg:top-full lg:z-20 lg:w-72 mt-2 lg:mt-1 rounded-lg border border-slate-700 bg-slate-900 shadow-xl p-2">
-              <div class="flex items-center justify-between gap-2 px-1 pb-1.5 border-b border-slate-800 mb-1.5">
-                <span class="text-slate-400">Shown on the grid</span>
-                <span class="flex items-center gap-1">
-                  <button type="button" id="cdlFundsAll" class="th-touch lg:min-h-0 px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200" title="show every fund">All</button>
-                  <button type="button" id="cdlFundsNone" class="th-touch lg:min-h-0 px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200" title="show none">None</button>
-                </span>
-              </div>
-              <div id="cdlFundsList" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-1 gap-x-2 gap-y-0.5 max-h-72 overflow-y-auto">
-                {% for e in (etfs | selectattr('index') | list) + (etfs | rejectattr('index') | list) %}
-                <label class="th-touch lg:min-h-0 flex items-center gap-1.5 px-1 py-1 rounded hover:bg-slate-800/60 cursor-pointer" title="{{ e.full_name }}">
-                  <input type="checkbox" class="cdl-fund accent-emerald-500" value="{{ e.symbol }}" {% if e.symbol in multi_picks %}checked{% endif %}>
-                  <span class="w-2 h-2 rounded-sm shrink-0" style="background:{{ e.color }}"></span>
-                  <b class="text-slate-200">{{ e.symbol }}</b> <span class="text-slate-500 truncate">{{ e.name }}</span>
-                </label>
+            {# v4.315 (user: "select other ETF such as SOXX ... list the major ETFs by industry. Separate it from the
+               original list"): TWO sections - the sector set, then the industry ETFs grouped by sector - each with
+               its own All / None #}
+            <div class="lg:absolute lg:right-0 lg:top-full lg:z-20 lg:w-80 mt-2 lg:mt-1 rounded-lg border border-slate-700 bg-slate-900 shadow-xl p-2">
+              <div id="cdlFundsList" class="max-h-72 lg:max-h-[70vh] overflow-y-auto">
+                <div class="flex items-center justify-between gap-2 px-1 pb-1.5 border-b border-slate-800 mb-1.5">
+                  <span class="text-slate-300 font-semibold">Sector set</span>
+                  <span class="flex items-center gap-1">
+                    <button type="button" class="cdl-set th-touch lg:min-h-0 px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200" data-set="sector" data-on="1" title="tick every fund of the sector set">All</button>
+                    <button type="button" class="cdl-set th-touch lg:min-h-0 px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200" data-set="sector" data-on="0" title="untick the sector set">None</button>
+                  </span>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-x-2 gap-y-0.5">
+                  {% for e in (etfs | selectattr('index') | list) + (etfs | rejectattr('index') | list) %}
+                  <label class="th-touch lg:min-h-0 flex items-center gap-1.5 px-1 py-1 rounded hover:bg-slate-800/60 cursor-pointer" title="{{ e.full_name }}">
+                    <input type="checkbox" class="cdl-fund accent-emerald-500" data-set="sector" value="{{ e.symbol }}" {% if e.symbol in multi_picks %}checked{% endif %}>
+                    <span class="w-2 h-2 rounded-sm shrink-0" style="background:{{ e.color }}"></span>
+                    <b class="text-slate-200">{{ e.symbol }}</b> <span class="text-slate-500 truncate">{{ e.name }}</span>
+                  </label>
+                  {% endfor %}
+                </div>
+                <div class="flex items-center justify-between gap-2 px-1 pt-2.5 pb-1.5 mt-1.5 border-t border-b border-slate-800 mb-1.5">
+                  <span class="text-slate-300 font-semibold">Industry ETFs</span>
+                  <span class="flex items-center gap-1">
+                    <button type="button" class="cdl-set th-touch lg:min-h-0 px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200" data-set="industry" data-on="1" title="tick every industry ETF">All</button>
+                    <button type="button" class="cdl-set th-touch lg:min-h-0 px-2 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-slate-200" data-set="industry" data-on="0" title="untick every industry ETF">None</button>
+                  </span>
+                </div>
+                {% for g in industry_groups %}
+                <div class="px-1 pt-1.5 pb-0.5 text-[10px] uppercase tracking-wide text-slate-500">{{ g.group }}</div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-x-2 gap-y-0.5">
+                  {% for e in g.funds %}
+                  <label class="th-touch lg:min-h-0 flex items-center gap-1.5 px-1 py-1 rounded hover:bg-slate-800/60 cursor-pointer" title="{{ e.full_name }}">
+                    <input type="checkbox" class="cdl-fund accent-emerald-500" data-set="industry" value="{{ e.symbol }}" {% if e.symbol in multi_picks %}checked{% endif %}>
+                    <span class="w-2 h-2 rounded-sm shrink-0" style="background:{{ e.color }}"></span>
+                    <b class="text-slate-200">{{ e.symbol }}</b> <span class="text-slate-500 truncate">{{ e.name }}</span>
+                  </label>
+                  {% endfor %}
+                </div>
                 {% endfor %}
               </div>
             </div>
@@ -460,8 +484,12 @@
   var fundsList = $('cdlFundsList');
   if (fundsList) {
     fundsList.addEventListener('change', function (e) { if (e.target && e.target.classList.contains('cdl-fund')) cdlPicksChanged(); });
-    $('cdlFundsAll').addEventListener('click', function () { document.querySelectorAll('.cdl-fund').forEach(function (i) { i.checked = true; }); cdlPicksChanged(); });
-    $('cdlFundsNone').addEventListener('click', function () { document.querySelectorAll('.cdl-fund').forEach(function (i) { i.checked = false; }); cdlPicksChanged(); });
+    fundsList.addEventListener('click', function (e) {   // v4.315: All / None per section (the sector set, the industry ETFs)
+      var b = e.target && e.target.closest('.cdl-set'); if (!b) return;
+      var on = b.getAttribute('data-on') === '1';
+      document.querySelectorAll('.cdl-fund[data-set="' + b.getAttribute('data-set') + '"]').forEach(function (i) { i.checked = on; });
+      cdlPicksChanged();
+    });
     document.addEventListener('click', function (e) {   // a click outside closes the dropdown (desktop)
       var box = $('cdlFundsBox'); if (box && box.open && !box.contains(e.target)) box.open = false;
     });

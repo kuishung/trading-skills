@@ -51,6 +51,90 @@ ETF_COLORS = {
 ETFS: list[tuple[str, str]] = list(ETF_UNIVERSE) + list(INDEX_ETFS)
 ETF_SYMBOLS = [s for s, _ in ETFS]
 
+# ── the industry ETFs - a SECOND, SEPARATE list for the Multi Chart (v4.315) ─────────────────
+# The user (2026-12-08): "in the multi chart the fund i need to be able to select other ETF such as SOXX, can you
+# list the major ETFs by industry. Separate it from the original list". The major industry funds, grouped by the
+# sector they belong to; (symbol, short name, group, issuer's full name). They are OFFERED on the Multi Chart's Funds
+# picker only - never added to ETFS / ETF_SYMBOLS, which drive the Sector Chart, its performance table, the holdings
+# and the RRG (an industry fund there would be a 12th "sector"). A new member sees the sector set ticked and none of
+# these; ticking one is the member's own choice, saved with the rest.
+INDUSTRY_ETFS: list[tuple[str, str, str, str]] = [
+    # Technology
+    ("SOXX", "Semiconductors", "Technology", "iShares Semiconductor ETF"),
+    ("SMH", "Semiconductors (VanEck)", "Technology", "VanEck Semiconductor ETF"),
+    ("IGV", "Software", "Technology", "iShares Expanded Tech-Software Sector ETF"),
+    ("SKYY", "Cloud computing", "Technology", "First Trust Cloud Computing ETF"),
+    ("CIBR", "Cybersecurity", "Technology", "First Trust NASDAQ Cybersecurity ETF"),
+    ("FDN", "Internet", "Technology", "First Trust Dow Jones Internet Index Fund"),
+    ("BOTZ", "Robotics & AI", "Technology", "Global X Robotics & Artificial Intelligence ETF"),
+    # Health Care
+    ("XBI", "Biotech (equal weight)", "Health Care", "SPDR S&P Biotech ETF"),
+    ("IBB", "Biotech", "Health Care", "iShares Biotechnology ETF"),
+    ("IHI", "Medical devices", "Health Care", "iShares U.S. Medical Devices ETF"),
+    ("XPH", "Pharmaceuticals", "Health Care", "SPDR S&P Pharmaceuticals ETF"),
+    ("IHF", "Health care providers", "Health Care", "iShares U.S. Healthcare Providers ETF"),
+    # Financials
+    ("KBE", "Banks", "Financials", "SPDR S&P Bank ETF"),
+    ("KRE", "Regional banks", "Financials", "SPDR S&P Regional Banking ETF"),
+    ("KIE", "Insurance", "Financials", "SPDR S&P Insurance ETF"),
+    ("IAI", "Brokers & exchanges", "Financials", "iShares U.S. Broker-Dealers & Securities Exchanges ETF"),
+    # Consumer
+    ("XRT", "Retail", "Consumer", "SPDR S&P Retail ETF"),
+    ("XHB", "Homebuilders", "Consumer", "SPDR S&P Homebuilders ETF"),
+    ("ITB", "Home construction", "Consumer", "iShares U.S. Home Construction ETF"),
+    ("PEJ", "Leisure & entertainment", "Consumer", "Invesco Leisure and Entertainment ETF"),
+    # Industrials
+    ("ITA", "Aerospace & defense", "Industrials", "iShares U.S. Aerospace & Defense ETF"),
+    ("IYT", "Transportation", "Industrials", "iShares U.S. Transportation ETF"),
+    ("JETS", "Airlines", "Industrials", "U.S. Global Jets ETF"),
+    ("PAVE", "Infrastructure", "Industrials", "Global X U.S. Infrastructure Development ETF"),
+    # Energy
+    ("XOP", "Oil & gas E&P", "Energy", "SPDR S&P Oil & Gas Exploration & Production ETF"),
+    ("OIH", "Oil services", "Energy", "VanEck Oil Services ETF"),
+    ("TAN", "Solar", "Energy", "Invesco Solar ETF"),
+    ("ICLN", "Clean energy", "Energy", "iShares Global Clean Energy ETF"),
+    ("URA", "Uranium", "Energy", "Global X Uranium ETF"),
+    # Materials
+    ("GDX", "Gold miners", "Materials", "VanEck Gold Miners ETF"),
+    ("SIL", "Silver miners", "Materials", "Global X Silver Miners ETF"),
+    ("XME", "Metals & mining", "Materials", "SPDR S&P Metals & Mining ETF"),
+    ("COPX", "Copper miners", "Materials", "Global X Copper Miners ETF"),
+    ("SLX", "Steel", "Materials", "VanEck Steel ETF"),
+    ("LIT", "Lithium & battery", "Materials", "Global X Lithium & Battery Tech ETF"),
+    ("MOO", "Agribusiness", "Materials", "VanEck Agribusiness ETF"),
+    # Communication Services
+    ("SOCL", "Social media", "Communication Services", "Global X Social Media ETF"),
+    # Real Estate
+    ("VNQ", "REITs", "Real Estate", "Vanguard Real Estate ETF"),
+]
+INDUSTRY_SYMBOLS = [s for s, _, _, _ in INDUSTRY_ETFS]
+INDUSTRY_GROUPS = list(dict.fromkeys(g for _, _, g, _ in INDUSTRY_ETFS))     # in the list's order
+INDUSTRY_COLORS = {
+    "SOXX": "#38bdf8", "SMH": "#0ea5e9", "IGV": "#7dd3fc", "SKYY": "#67e8f9", "CIBR": "#22d3ee", "FDN": "#a5f3fc", "BOTZ": "#06b6d4",
+    "XBI": "#fb7185", "IBB": "#f43f5e", "IHI": "#fda4af", "XPH": "#e11d48", "IHF": "#fecdd3",
+    "KBE": "#34d399", "KRE": "#10b981", "KIE": "#6ee7b7", "IAI": "#059669",
+    "XRT": "#f472b6", "XHB": "#ec4899", "ITB": "#f9a8d4", "PEJ": "#db2777",
+    "ITA": "#a78bfa", "IYT": "#8b5cf6", "JETS": "#c4b5fd", "PAVE": "#7c3aed",
+    "XOP": "#f59e0b", "OIH": "#d97706", "TAN": "#fcd34d", "ICLN": "#fbbf24", "URA": "#b45309",
+    "GDX": "#fb923c", "SIL": "#fdba74", "XME": "#f97316", "COPX": "#ea580c", "SLX": "#c2410c", "LIT": "#fed7aa", "MOO": "#9a3412",
+    "SOCL": "#818cf8", "VNQ": "#2dd4bf",
+}
+MULTI_SYMBOLS = ETF_SYMBOLS + INDUSTRY_SYMBOLS      # every fund the Multi Chart may show, sector set first
+
+
+def multi_fund(sym: str) -> dict:
+    """One fund of the Multi Chart's set as the page / API describe it: ``{symbol, name, full_name, color, group,
+    industry}`` - ``name`` is the short label, ``full_name`` the issuer's; ``group`` the sector an industry fund
+    belongs to (the sector set's own funds carry no group)."""
+    s = (sym or "").strip().upper()
+    for sy, name, group, full in INDUSTRY_ETFS:
+        if sy == s:
+            return {"symbol": sy, "name": name, "full_name": full, "color": INDUSTRY_COLORS.get(sy, "#94a3b8"),
+                    "group": group, "industry": True}
+    name = dict(ETFS).get(s, s)
+    return {"symbol": s, "name": name, "full_name": ETF_FULL_NAMES.get(s, name), "color": ETF_COLORS.get(s, "#94a3b8"),
+            "group": "", "industry": False}
+
 _RNG = "5y"            # the same Yahoo range services.etf uses, so the two share one cache entry
 _HOLD_RNG = "2y"       # the charts' default range: a holding's bars are then a cache hit for its chart
 RETURN_CAP = 120       # holdings priced per fund (the heaviest), see the module docstring

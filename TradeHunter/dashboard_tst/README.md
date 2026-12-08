@@ -227,6 +227,21 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-08 - v4.315: Multi Chart - the industry ETFs, a separate list
+
+The user: *"in the multi chart the fund i need to be able to select other ETF such as SOXX, can you list the major
+ETFs by industry. Separate it from the original list"*. `services/sector_chart.py` gains **`INDUSTRY_ETFS`** - 38
+major industry funds grouped by sector (Technology: SOXX, SMH, IGV, SKYY, CIBR, FDN, BOTZ; Health Care: XBI, IBB,
+IHI, XPH, IHF; Financials: KBE, KRE, KIE, IAI; Consumer: XRT, XHB, ITB, PEJ; Industrials: ITA, IYT, JETS, PAVE;
+Energy: XOP, OIH, TAN, ICLN, URA; Materials: GDX, SIL, XME, COPX, SLX, LIT, MOO; Communication Services: SOCL;
+Real Estate: VNQ), each with its colour and the issuer's full name (`multi_fund(sym)`), and `MULTI_SYMBOLS` = the
+sector set + these. They are a SEPARATE list: `ETFS` / `ETF_SYMBOLS` (the Sector Chart, its table, the holdings,
+the RRG) are untouched. The Multi Chart's **Funds** picker now has two sections, **Sector set** and **Industry
+ETFs** (grouped by sector, each section with its own All / None); a never-picked member sees the sector set ticked
+and no industry fund; a picked industry fund is saved with the rest (`POST /sector/api/multi-picks`) and charted
+after the sector set (`/sector/api/candles?symbols=` accepts them; `group` in the reply). Checked at phone and
+desktop width. Test: `test_sector_candles`.
+
 ### 2026-12-08 - v4.314: Multi Chart - a Funds picker, the member's own
 
 The user: *"i want a selector for user to select what assets is shown on the multichart, and this should be a per

@@ -109,7 +109,11 @@ def sector_home(request: Request, tab: str = "", user: User = Depends(require_us
          "periods": [{"key": k, "days": n, "group": g} for k, n, g in sc.PERIODS],
          "default_period": sc.DEFAULT_PERIOD, "default_group": sc.DEFAULT_GROUP,
          "ticked": _sector_ticked(user),
-         "multi_picks": _multi_picks(user)},                 # v4.314: the funds the member shows on the Multi Chart
+         "multi_picks": _multi_picks(user),                  # v4.314: the funds the member shows on the Multi Chart
+         # v4.315: the industry ETFs, a separate list grouped by sector, offered on the Multi Chart's picker only
+         "industry_groups": [{"group": g, "funds": [sc.multi_fund(s) for s, _, gg, _ in sc.INDUSTRY_ETFS if gg == g]}
+                             for g in sc.INDUSTRY_GROUPS],
+         "multi_total": len(sc.MULTI_SYMBOLS)},
     )
 
 
@@ -119,14 +123,18 @@ MULTI_PREF = "sector_multi_picks"     # User.prefs: the funds shown on the Multi
 def _multi_picks(user: User) -> list[str]:
     """v4.314 (user: "a selector for user to select what assets is shown on the multichart, and this should be a per
     user function. list all the ETF"): the member's picks, in the grid's order (SPY, QQQ, then the sectors); every
-    fund for a member who has never picked. An empty saved list is kept (= none shown)."""
+    fund of the SECTOR SET for a member who has never picked. An empty saved list is kept (= none shown).
+
+    v4.315 (user: "i need to be able to select other ETF such as SOXX ... list the major ETFs by industry. Separate
+    it from the original list"): the industry ETFs (``sector_chart.INDUSTRY_ETFS``) may be picked too and follow
+    the sector set in the grid; none of them is on by default."""
     from ..services import sector_chart as sc
 
     prefs = getattr(user, "prefs", None) or {}
     saved = prefs.get(MULTI_PREF)
-    order = list(CANDLE_FIRST) + [s for s in sc.ETF_SYMBOLS if s not in CANDLE_FIRST]
+    order = _multi_order()
     if not isinstance(saved, list):
-        return order
+        return [s for s in order if s in sc.ETF_SYMBOLS]
     keep = {str(s).strip().upper() for s in saved}
     return [s for s in order if s in keep]
 
@@ -147,7 +155,7 @@ def sector_api_multi_picks(
     syms = payload.get("symbols")
     prefs = dict(u.prefs or {})
     if isinstance(syms, list):
-        known = set(sc.ETF_SYMBOLS)
+        known = set(sc.MULTI_SYMBOLS)                 # v4.315: the industry ETFs too
         seen: list[str] = []
         for s in syms:
             s = str(s).strip().upper()
@@ -239,6 +247,13 @@ CANDLE_TF = {"daily": "2y", "weekly": "10y", "monthly": "max"}     # v4.311: the
 CANDLE_FIRST = ("SPY", "QQQ")                                       # v4.312: always the first two cards
 
 
+def _multi_order() -> list[str]:
+    """The Multi Chart's grid order: SPY, QQQ (v4.312), the eleven sectors, then the industry ETFs (v4.315)."""
+    from ..services import sector_chart as sc
+
+    return list(CANDLE_FIRST) + [s for s in sc.ETF_SYMBOLS if s not in CANDLE_FIRST] + list(sc.INDUSTRY_SYMBOLS)
+
+
 @router.get("/api/candles")
 def api_candles(symbols: str = "", tf: str = "daily", user: User = Depends(require_user)):
     """v4.308 (user: "in the sector rotation I want to add a tab for individual candle stick chart with shown in a
@@ -256,7 +271,10 @@ def api_candles(symbols: str = "", tf: str = "daily", user: User = Depends(requi
     v4.311 (user: "i need daily chart, weekly chart and monthly chart with a history to be selectable"):
     ``?tf=daily|weekly|monthly`` - daily = 2 years of daily bars, weekly = 10 years resampled by ISO week
     (``prices.to_weekly``), monthly = Yahoo's whole history resampled by calendar month (``prices.to_monthly``);
-    the page slices the history range itself. The response carries ``tf``."""
+    the page slices the history range itself. The response carries ``tf``.
+
+    v4.315: ``?symbols=`` may name the industry ETFs (``sector_chart.INDUSTRY_ETFS``, e.g. SOXX) as well; they come
+    after the sector set. With no ``symbols`` the sector set alone is fetched, as before."""
     import time
     from concurrent.futures import ThreadPoolExecutor
 
@@ -284,7 +302,7 @@ def api_candles(symbols: str = "", tf: str = "daily", user: User = Depends(requi
         return out
 
     want = [s.strip().upper() for s in symbols.split(",") if s.strip()]
-    syms = [s for s in sc.ETF_SYMBOLS if s in want] if want else list(sc.ETF_SYMBOLS)
+    syms = [s for s in sc.MULTI_SYMBOLS if s in want] if want else list(sc.ETF_SYMBOLS)
     with ThreadPoolExecutor(max_workers=8) as ex:
         bars = dict(zip(syms, ex.map(one, syms)))
     missing = [s for s in syms if not bars.get(s)]
@@ -295,18 +313,17 @@ def api_candles(symbols: str = "", tf: str = "daily", user: User = Depends(requi
     funds, as_of = [], None
     # v4.312 (user: "I want the QQQ and SPY chart always on top"): the two index funds lead the grid, then the
     # sectors in the Sector Chart's order
-    order = [p for p in sc.ETFS if p[0] in CANDLE_FIRST] + [p for p in sc.ETFS if p[0] not in CANDLE_FIRST]
-    order.sort(key=lambda p: CANDLE_FIRST.index(p[0]) if p[0] in CANDLE_FIRST else len(CANDLE_FIRST))
-    for sym, name in order:
+    for sym in _multi_order():
         if sym not in bars:
             continue
+        info = sc.multi_fund(sym)
         rows = bars.get(sym) or []
         last = rows[-1]["close"] if rows else None
         prev = rows[-2]["close"] if len(rows) > 1 else None
         chg = (last - prev) / prev * 100 if (last is not None and prev) else None
         if rows and (as_of is None or rows[-1]["time"] > as_of):
             as_of = rows[-1]["time"]
-        funds.append({"symbol": sym, "name": sc.ETF_FULL_NAMES.get(sym, name), "color": sc.ETF_COLORS.get(sym, "#94a3b8"),
+        funds.append({"symbol": sym, "name": info["full_name"], "color": info["color"], "group": info["group"],
                       "last": last, "change_pct": chg, "bars": rows})
     return {"ok": True, "as_of": as_of, "tf": tf, "funds": funds}
 
