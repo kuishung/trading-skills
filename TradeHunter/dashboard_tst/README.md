@@ -227,6 +227,12 @@ surface takes shape.
 > (it is NOT derived from git). They drifted (README hit v3.66 while the app still
 > reported 3.60); keep them in lockstep.
 
+### 2026-12-08 - v4.312: Multi Chart - SPY and QQQ always on top
+
+The user: *"I want the QQQ and SPY chart always on top"*. `GET /sector/api/candles` lists SPY, then QQQ, then the
+eleven sectors in the Sector Chart's order (`CANDLE_FIRST` in `routes/sector.py`), so the two index funds are the
+first two cards of the grid at every layout. Test: `test_sector_candles`.
+
 ### 2026-12-08 - v4.311: Multi Chart - one zoom for all, a Layout picker with grid icons, Daily / Weekly / Monthly
 
 The user: *"when i zoom a chart, all other chart will be zoomed"*, *"the per row change it to layout and a box

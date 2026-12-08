@@ -187,6 +187,7 @@ def sector_holdings_window(request: Request, symbol: str = "", group: str = "",
 
 
 CANDLE_TF = {"daily": "2y", "weekly": "10y", "monthly": "max"}     # v4.311: the Yahoo range fetched per timeframe
+CANDLE_FIRST = ("SPY", "QQQ")                                       # v4.312: always the first two cards
 
 
 @router.get("/api/candles")
@@ -243,7 +244,11 @@ def api_candles(symbols: str = "", tf: str = "daily", user: User = Depends(requi
         for s in missing:
             bars[s] = one(s)
     funds, as_of = [], None
-    for sym, name in sc.ETFS:
+    # v4.312 (user: "I want the QQQ and SPY chart always on top"): the two index funds lead the grid, then the
+    # sectors in the Sector Chart's order
+    order = [p for p in sc.ETFS if p[0] in CANDLE_FIRST] + [p for p in sc.ETFS if p[0] not in CANDLE_FIRST]
+    order.sort(key=lambda p: CANDLE_FIRST.index(p[0]) if p[0] in CANDLE_FIRST else len(CANDLE_FIRST))
+    for sym, name in order:
         if sym not in bars:
             continue
         rows = bars.get(sym) or []

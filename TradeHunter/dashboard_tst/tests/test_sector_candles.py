@@ -34,6 +34,8 @@ def test_the_candles_tab_and_its_grid_of_funds(engine, user, monkeypatch):
     assert 'id="cdlGrid" class="p-2 sm:p-3 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3"' in html
     assert "if (true) candlesLoad();" in html and 'data-cdl-range="6M"' in html
     assert j["ok"] is True and j["as_of"] == "2026-12-03" and len(j["funds"]) == len(sc.ETFS)
+    assert [f["symbol"] for f in j["funds"][:3]] == ["SPY", "QQQ", "XLK"]             # v4.312: the index funds on top
+    assert [f["symbol"] for f in j["funds"][2:]] == [s for s in sc.ETF_SYMBOLS if s not in ("SPY", "QQQ")]
     xlk = next(f for f in j["funds"] if f["symbol"] == "XLK")
     assert xlk["last"] == 104.0 and round(xlk["change_pct"], 3) == round((104.0 - 103.0) / 103.0 * 100, 3) and len(xlk["bars"]) == 3
     xlc = next(f for f in j["funds"] if f["symbol"] == "XLC")
@@ -65,7 +67,7 @@ def test_a_fund_that_failed_once_is_read_again_and_symbols_narrows_the_read(engi
     assert calls["XLI"] == 2 + 1 and calls["XLC"] == 2 and calls["all"] == len(sc.ETFS) + 2 + 2
     assert next(f for f in j["funds"] if f["symbol"] == "XLI")["bars"] == BARS
     assert next(f for f in j["funds"] if f["symbol"] == "XLC")["bars"] == []
-    assert [f["symbol"] for f in one["funds"]] == ["XLI", "QQQ"] and one["funds"][0]["bars"] == BARS
+    assert [f["symbol"] for f in one["funds"]] == ["QQQ", "XLI"] and one["funds"][1]["bars"] == BARS   # v4.312: QQQ first
 
 
 def test_weekly_and_monthly_candles_are_resampled_from_a_longer_daily_read(engine, user, monkeypatch):
